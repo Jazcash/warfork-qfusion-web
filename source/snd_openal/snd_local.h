@@ -82,6 +82,28 @@ extern cvar_t *s_sources;
 extern cvar_t *s_stereo2mono;
 
 extern cvar_t *s_doppler;
+
+// Emscripten's OpenAL computes the doppler rate as (c - f*vls) / (c - f*vss)
+// with vss clamped to exactly c/f, so a source closing at or above the speed
+// of sound divides by zero and WebAudio throws on the non-finite playbackRate.
+// Keep every velocity handed to OpenAL well below c/f (and finite).
+static inline const float *S_SafeVelocity( const float *in, float *out )
+{
+	extern cvar_t *s_sound_velocity;
+	float c = s_sound_velocity->value, f = s_doppler->value, max, len;
+	int i;
+
+	for( i = 0; i < 3; i++ )
+		out[i] = isfinite( in[i] ) ? in[i] : 0.0f;
+	if( c <= 0.0f || f <= 0.0f )
+		return out;
+	max = 0.9f * c / f;
+	len = sqrtf( out[0] * out[0] + out[1] * out[1] + out[2] * out[2] );
+	if( len > max )
+		for( i = 0; i < 3; i++ )
+			out[i] *= max / len;
+	return out;
+}
 extern cvar_t *s_sound_velocity;
 
 extern cvar_t *s_globalfocus;

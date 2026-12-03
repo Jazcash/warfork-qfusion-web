@@ -153,7 +153,10 @@ static void source_spatialize( src_t *src )
 
 	qalSourcei( src->source, AL_SOURCE_RELATIVE, AL_FALSE );
 	qalSourcefv( src->source, AL_POSITION, src->origin );
-	qalSourcefv( src->source, AL_VELOCITY, src->velocity );
+	{
+		vec3_t vel;
+		qalSourcefv( src->source, AL_VELOCITY, S_SafeVelocity( src->velocity, vel ) );
+	}
 }
 
 /*

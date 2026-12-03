@@ -350,7 +350,9 @@ static void S_SetListener( const vec3_t origin, const vec3_t velocity, const mat
 	}
 
 	qalListenerfv( AL_POSITION, origin );
-	qalListenerfv( AL_VELOCITY, velocity );
+	vec3_t vel;
+
+	qalListenerfv( AL_VELOCITY, S_SafeVelocity( velocity, vel ) );
 	qalListenerfv( AL_ORIENTATION, orientation );
 }
 
