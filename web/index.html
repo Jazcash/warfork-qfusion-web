@@ -39,7 +39,12 @@
   body.embed .bar, body.embed #log { display: none !important; }
   body.embed #stage { background: #000; }
   body.embed #embedstatus { display: block; }
-  body.embed #canvas { pointer-events: none; }   /* watching only: clicks would switch camera modes */
+  /* focused (clicked): the mouse wheel switches players; a hint says so for a few seconds */
+  #embedhint { display: none; position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); z-index: 1;
+               padding: 4px 10px; border-radius: 4px; background: rgba(0,0,0,.6); color: #ddd; font-size: 13px;
+               pointer-events: none; white-space: nowrap; transition: opacity .6s; }
+  body.embed #embedhint { display: block; opacity: 0; }
+  body.embed.focused #embedhint.show { opacity: 1; }
   body.embed #embedstatus[hidden] { display: none; }
 </style>
 </head>
@@ -49,6 +54,7 @@
     <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
     <button id="unmute">🔇 Click to enable sound</button>
     <div id="download" hidden><span></span><progress></progress></div>
+    <div id="embedhint">Mouse wheel: switch player · click outside the game to go back to auto</div>
     <div id="embedstatus"><div class="msg">Loading…</div><div class="bar-wrap" hidden><div class="bar-fill"></div></div><div class="detail" hidden></div></div>
   </div>
   <div class="bar" id="demobar" hidden>
@@ -128,7 +134,7 @@
     $('embedstatus').hidden = !text;
     renderEmbedStatus();
     // tell the page whether the game is on screen (it shows a LIVE badge and counts viewers)
-    if (parent !== window) parent.postMessage({ type: 'wf-live', live: !text }, location.origin);
+    tellPage({ type: 'wf-live', live: !text });
   }
   function embedDownload(p) {   // p: { label, loaded, total } or null when done
     if (!embed) return;
@@ -137,7 +143,8 @@
   }
 
   // The page around the iframe steers it with messages (same origin only):
-  //   { type: 'follow', num }    show player <num>'s view, first person (cgame "chaseplayer")
+  //   { type: 'follow', num }    show player <num>'s view, first person (cgame "chaseplayer"),
+  //                              unless the visitor clicked the view and is picking players themselves
   //   { type: 'volume', value }  0-1 (s_volume)
   //   { type: 'resumeAudio' }    the visitor clicked or pressed a key on the page, so sound may start
   // Commands wait until the engine is up; only the latest of each kind is kept.
@@ -151,11 +158,46 @@
     window.addEventListener('message', (e) => {
       if (e.origin !== location.origin || !e.data) return;
       const d = e.data;
-      if (d.type === 'follow' && Number.isInteger(d.num) && d.num >= 0) embedCmd('follow', 'chaseplayer ' + d.num);
+      if (d.type === 'follow' && Number.isInteger(d.num) && d.num >= 0) { if (!focused) embedCmd('follow', 'chaseplayer ' + d.num); }
       else if (d.type === 'volume' && typeof d.value === 'number') embedCmd('volume', 's_volume ' + Math.min(1, Math.max(0, d.value)).toFixed(2));
       else if (d.type === 'resumeAudio') resumeAudio();
     });
   }
+  // ...and is told about the view (to the page, same origin):
+  //   { type: 'wf-live', live }      whether the game is on screen
+  //   { type: 'wf-pov', num }        whose view is on screen (playerNum, -1 for none), from cgame
+  //   { type: 'wf-focus', focused }  the visitor clicked the view (focused) or left it
+  //
+  // Embedded, the view is for watching: the engine gets no mouse buttons or keys (attack and jump
+  // would switch camera modes, and the console would open), and never captures the pointer. A
+  // click gives the view focus, and while it has it the mouse wheel steps through the players
+  // (weapnext/weapprev, cgame) and the page's "follow" is ignored. Clicking anywhere outside it
+  // hands the view back to the page. Unfocused, the wheel scrolls the page as usual.
+  let focused = false, hintTimer = 0;
+  const tellPage = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
+  function setFocused(f) {
+    if (f === focused) return;
+    focused = f;
+    document.body.classList.toggle('focused', f);
+    embedCmd('binds', f ? 'bind MWHEELUP weapnext; bind MWHEELDOWN weapprev' : 'unbindall');
+    if (!f) pendingCmds.delete('follow');
+    const hint = $('embedhint');
+    hint.classList.toggle('show', f);
+    clearTimeout(hintTimer);
+    if (f) hintTimer = setTimeout(() => hint.classList.remove('show'), 4000);
+    tellPage({ type: 'wf-focus', focused: f });
+  }
+  if (embed) {
+    $('canvas').requestPointerLock = () => {};
+    const block = (e) => e.stopImmediatePropagation();
+    for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick', 'keydown', 'keyup', 'keypress'])
+      window.addEventListener(ev, block, true);
+    window.addEventListener('pointerdown', () => setFocused(true), true);
+    window.addEventListener('blur', () => setFocused(false));
+    // focused, the page around must not scroll as well (window wheel listeners are passive unless told)
+    window.addEventListener('wheel', (e) => { if (focused) e.preventDefault(); else block(e); }, { capture: true, passive: false });
+  }
+
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.round(stage.clientWidth * dpr), h = Math.round(stage.clientHeight * dpr);
   const extra = (params.get('args') || '').split(' ').filter(Boolean);
@@ -172,6 +214,8 @@
 
   var Module = {
     canvas: $('canvas'),
+    // cgame (cg_view.cpp) calls this when the view switches to another player
+    wfPov: (num) => tellPage({ type: 'wf-pov', num }),
     // ?fps=60 drives frames from a timer instead of requestAnimationFrame (useful in background tabs)
     wfLoopFps: parseInt(params.get('fps') || '0', 10),
     arguments: ['+set', 'vid_fullscreen', '0', '+set', 'vid_width', String(w), '+set', 'vid_height', String(h),
@@ -183,8 +227,7 @@
       if (!/^(\^3)?(Missing image:|WARNING: shader .* has a stage with no image)/.test(t)) appendLog(t);
       if (/^Connecting to /.test(t)) {
         embedStatus('Connecting to the server…');
-        // the engine and its configs are up by now. Embedded, the view is for watching only: no key or
-        // mouse bindings (attack and jump would switch camera modes and players)
+        // the engine and its configs are up by now. Embedded, no bindings until the view is clicked
         if (embed && !engineReady) setTimeout(() => { engineReady = true; wfExec('unbindall'); embedCmd('init', 'echo'); });
       }
       // a relay first sends its lobby, then the channel's stream (its map's texture bundle mounts then)

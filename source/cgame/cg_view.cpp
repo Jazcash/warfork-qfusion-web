@@ -20,6 +20,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "cg_local.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 // cg_view.c -- player rendering positioning
 
 //======================================================================
@@ -1191,6 +1195,20 @@ void CG_RenderView( float frameTime, float realFrameTime, int realTime, unsigned
 	CG_Draw2D();
 
 	CG_ResetTemporaryBoneposesCache(); // clear for next frame
+
+#ifdef __EMSCRIPTEN__
+	// tell the browser page whose view is on screen when it changes (playerNum, -1 for none): the
+	// page around an embedded viewer marks them on its scoreboard (web/index.html Module.wfPov)
+	{
+		static int reportedPov = -2;
+		const int pov = cg.frame.valid && cg.frame.multipov ? (int)cg.multiviewPlayerNum : -1;
+		if( pov != reportedPov )
+		{
+			reportedPov = pov;
+			EM_ASM( { if( Module.wfPov ) Module.wfPov( $0 ); }, pov );
+		}
+	}
+#endif
 
 	cg.viewFrameCount++;
 }

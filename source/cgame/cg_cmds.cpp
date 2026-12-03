@@ -1103,7 +1103,12 @@ static void CG_Cmd_NextWeapon_f( void )
 	if( !cg.frame.valid )
 		return;
 
-	if( cgs.demoPlaying || cg.predictedPlayerState.pmove.pm_type == PM_CHASECAM )
+	if( cgs.demoPlaying || cg.predictedPlayerState.pmove.pm_type == PM_CHASECAM
+#ifdef __EMSCRIPTEN__
+		// watching a WarforkTV relay: the view is some player's, but the wheel steps through players
+		|| cg.frame.multipov
+#endif
+		)
 	{
 		CG_ChaseStep( 1 );
 		return;
@@ -1128,7 +1133,12 @@ static void CG_Cmd_PrevWeapon_f( void )
 	if( !cg.frame.valid )
 		return;
 
-	if( cgs.demoPlaying || cg.predictedPlayerState.pmove.pm_type == PM_CHASECAM )
+	if( cgs.demoPlaying || cg.predictedPlayerState.pmove.pm_type == PM_CHASECAM
+#ifdef __EMSCRIPTEN__
+		// watching a WarforkTV relay: the view is some player's, but the wheel steps through players
+		|| cg.frame.multipov
+#endif
+		)
 	{
 		CG_ChaseStep( -1 );
 		return;
