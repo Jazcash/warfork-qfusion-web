@@ -38,10 +38,10 @@ struct packet_s
 	packet_t *next;
 };
 
-#define RELAY_MIN_DELAY			3*1000		// 3 seconds
+#define RELAY_MIN_DELAY			0		// jca: no minimum, the browser viewer wants it live
 
 #ifdef PUBLIC_BUILD
-#define RELAY_GLOBAL_DELAY		30*1000		// 30 seconds
+#define RELAY_GLOBAL_DELAY		RELAY_MIN_DELAY
 #else
 #define RELAY_GLOBAL_DELAY		RELAY_MIN_DELAY
 #endif

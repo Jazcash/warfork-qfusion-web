@@ -243,7 +243,7 @@ static void TV_GenericConnect_f( socket_type_t socket )
 	servername = TempCopyString( Cmd_Argv( 1 ) );
 	password = ( Cmd_Argc() >= 3 ? TempCopyString( Cmd_Argv( 2 ) ) : NULL );
 	name = ( Cmd_Argc() >= 4 ? Cmd_Argv( 3 ) : "" );
-	delay = ( Cmd_Argc() >= 5 ? (unsigned)atoi( Cmd_Argv( 4 ) )*1000 : RELAY_GLOBAL_DELAY );
+	delay = ( Cmd_Argc() >= 5 ? (unsigned)( atof( Cmd_Argv( 4 ) )*1000 ) : RELAY_GLOBAL_DELAY ); // seconds, fractions allowed
 
 	if( TV_UpstreamForText( servername, &upstream ) )
 	{
