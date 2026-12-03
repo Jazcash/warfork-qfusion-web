@@ -115,11 +115,16 @@ void QCondVar_Wake( qcondvar_t *cond )
 qthread_t *QThread_Create( void *(*routine) (void*), void *param )
 {
 	int ret;
-	qthread_t *thread;
+	qthread_t *thread = NULL;
 
 	ret = Sys_Thread_Create( &thread, routine, param );
 	if( ret != 0 ) {
+#ifdef __EMSCRIPTEN__
+		// the browser build is single-threaded: callers fall back to doing the work inline
+		return NULL;
+#else
 		Sys_Error( "QThread_Create: failed with code %i", ret );
+#endif
 	}
 	return thread;
 }

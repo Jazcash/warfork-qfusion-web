@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Warfork (browser)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 13px/1.4 system-ui, sans-serif; }
+  #wrap { display: flex; flex-direction: column; height: 100%; }
+  #stage { flex: 1; min-height: 0; position: relative; background: #111; }
+  #canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; outline: none; }
+  #unmute { position: absolute; top: 10px; right: 10px; z-index: 2; background: rgba(0,0,0,.7); color: #fff;
+            border: 1px solid #666; border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer; display: none; }
+  #download { position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%); z-index: 2; display: flex;
+              flex-direction: column; gap: 6px; align-items: center; padding: 10px 16px; background: rgba(0,0,0,.75);
+              border: 1px solid #555; border-radius: 4px; color: #eee; }
+  #download[hidden] { display: none; }
+  #download progress { width: 280px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 8px; background: #181818; border-top: 1px solid #333; }
+  .bar button, .bar select { background: #262626; color: #ddd; border: 1px solid #444; border-radius: 3px; padding: 2px 8px; font: inherit; cursor: pointer; }
+  .bar button:hover { background: #333; }
+  .bar button[aria-pressed="true"] { background: #3a4a5a; border-color: #6a8aaa; }
+  .bar label { display: flex; align-items: center; gap: 4px; color: #999; }
+  #seek { flex: 1; min-width: 80px; }
+  #clock { font: 12px monospace; color: #bbb; min-width: 92px; text-align: center; }
+  #demobar[hidden] { display: none; }
+  #status { flex: 1; color: #999; }
+  #cmd { flex: 2; background: #000; color: #ddd; border: 1px solid #444; padding: 3px 6px; font: 12px monospace; }
+  #log { height: 18vh; margin: 0; padding: 6px 8px; overflow: auto; background: #0b0b0b; border-top: 1px solid #333;
+         white-space: pre-wrap; font: 12px/1.35 monospace; }
+  .err { color: #f77; }
+  /* ?embed=1: just the game view, for an <iframe> on another page */
+  #embedstatus { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+                 color: #bbb; font-size: 15px; text-align: center; pointer-events: none; }
+  #embedstatus .bar-wrap { width: min(280px, 60vw); height: 6px; margin: 10px auto 4px; background: #333; border-radius: 3px; overflow: hidden; }
+  #embedstatus .bar-fill { height: 100%; width: 0; background: #ddd; transition: width .2s; }
+  #embedstatus .detail { font-size: 12px; color: #888; font-variant-numeric: tabular-nums; }
+  #embedstatus .bar-wrap[hidden], #embedstatus .detail[hidden] { display: none; }
+  body.embed #download { display: none !important; }   /* the status overlay shows the progress instead */
+  body.embed .bar, body.embed #log { display: none !important; }
+  body.embed #stage { background: #000; }
+  body.embed #embedstatus { display: block; }
+  body.embed #canvas { pointer-events: none; }   /* watching only: clicks would switch camera modes */
+  body.embed #embedstatus[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+    <button id="unmute">🔇 Click to enable sound</button>
+    <div id="download" hidden><span></span><progress></progress></div>
+    <div id="embedstatus"><div class="msg">Loading…</div><div class="bar-wrap" hidden><div class="bar-fill"></div></div><div class="detail" hidden></div></div>
+  </div>
+  <div class="bar" id="demobar" hidden>
+    <button id="play" title="Play / pause (demopause)">⏸</button>
+    <button id="back" title="Back 10 seconds">−10s</button>
+    <button id="fwd" title="Forward 10 seconds">+10s</button>
+    <input id="seek" type="range" min="0" max="1" value="0" step="1" title="Seek">
+    <span id="clock">0:00 / 0:00</span>
+    <label title="Playback speed (timescale)">Speed
+      <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>
+    </label>
+    <button id="third" aria-pressed="false" title="Third-person camera (cg_thirdPerson)">3rd person</button>
+    <button id="freefly" aria-pressed="false" title="Free-flying camera (demoFreeFly): click the view, then WASD + mouse">Free fly</button>
+    <label title="Volume (s_volume)">🔊 <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8"></label>
+  </div>
+  <div class="bar">
+    <select id="demos" title="Demos in /basewf/demos"><option value="">Demos…</option></select>
+    <span id="status">Loading…</span>
+    <input id="cmd" placeholder="console command (Enter to run), e.g. demo mydemo" autocomplete="off" spellcheck="false">
+  </div>
+  <pre id="log"></pre>
+</div>
+<script src="site.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const logEl = $('log'), statusEl = $('status'), stage = $('stage');
+  function appendLog(text, cls) {
+    const span = document.createElement('span');
+    if (cls) span.className = cls;
+    span.textContent = text + '\n';
+    logEl.appendChild(span);
+    // keep the on-page log bounded
+    while (logEl.childNodes.length > 2000) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // --- Audio: browsers only let an AudioContext run after a user gesture. Track every context the
+  // engine creates (OpenAL runs on Web Audio) and resume them on the first click or key press.
+  const audioContexts = [];
+  for (const name of ['AudioContext', 'webkitAudioContext']) {
+    const Orig = window[name];
+    if (!Orig) continue;
+    window[name] = class extends Orig {
+      constructor(...args) { super(...args); audioContexts.push(this); updateUnmute(); this.onstatechange = updateUnmute; }
+    };
+  }
+  function updateUnmute() {
+    $('unmute').style.display = audioContexts.some((c) => c.state === 'suspended') ? 'block' : 'none';
+  }
+  function resumeAudio() { audioContexts.forEach((c) => c.state === 'suspended' && c.resume()); }
+  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, resumeAudio, true);
+  $('unmute').onclick = (e) => { e.stopPropagation(); resumeAudio(); };
+
+  // Render at the stage's pixel size, windowed. Extra engine args can be passed with ?args=...
+  const params = new URLSearchParams(location.search);
+
+  // ?embed=1: no console, log or controls, and a status line over the view until a map is loading
+  const embed = params.get('embed') === '1';
+  if (embed) document.body.classList.add('embed');
+  let streams = 0;
+  // the overlay's message, with a progress bar and "x / y MB" while something downloads
+  let embedText = 'Loading…', embedProgress = null;
+  const mb = (n) => (n / 1048576).toFixed(1);
+  function renderEmbedStatus() {
+    const el = $('embedstatus');
+    el.querySelector('.msg').textContent = embedProgress ? embedProgress.label : embedText;
+    el.querySelector('.bar-wrap').hidden = el.querySelector('.detail').hidden = !embedProgress;
+    if (embedProgress) {
+      const { loaded, total } = embedProgress;
+      el.querySelector('.bar-fill').style.width = (total ? Math.min(100, 100 * loaded / total) : 0) + '%';
+      el.querySelector('.detail').textContent = mb(loaded) + ' / ' + mb(total) + ' MB';
+    }
+  }
+  function embedStatus(text) {
+    if (!embed) return;
+    embedText = text;
+    $('embedstatus').hidden = !text;
+    renderEmbedStatus();
+    // tell the page whether the game is on screen (it shows a LIVE badge and counts viewers)
+    if (parent !== window) parent.postMessage({ type: 'wf-live', live: !text }, location.origin);
+  }
+  function embedDownload(p) {   // p: { label, loaded, total } or null when done
+    if (!embed) return;
+    embedProgress = p;
+    renderEmbedStatus();
+  }
+
+  // The page around the iframe steers it with messages (same origin only):
+  //   { type: 'follow', num }    show player <num>'s view, first person (cgame "chaseplayer")
+  //   { type: 'volume', value }  0-1 (s_volume)
+  //   { type: 'resumeAudio' }    the visitor clicked or pressed a key on the page, so sound may start
+  // Commands wait until the engine is up; only the latest of each kind is kept.
+  let engineReady = false;
+  const pendingCmds = new Map();
+  function embedCmd(kind, cmd) {
+    pendingCmds.set(kind, cmd);
+    if (engineReady) { for (const c of pendingCmds.values()) wfExec(c); pendingCmds.clear(); }
+  }
+  if (embed) {
+    window.addEventListener('message', (e) => {
+      if (e.origin !== location.origin || !e.data) return;
+      const d = e.data;
+      if (d.type === 'follow' && Number.isInteger(d.num) && d.num >= 0) embedCmd('follow', 'chaseplayer ' + d.num);
+      else if (d.type === 'volume' && typeof d.value === 'number') embedCmd('volume', 's_volume ' + Math.min(1, Math.max(0, d.value)).toFixed(2));
+      else if (d.type === 'resumeAudio') resumeAudio();
+    });
+  }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(stage.clientWidth * dpr), h = Math.round(stage.clientHeight * dpr);
+  const extra = (params.get('args') || '').split(' ').filter(Boolean);
+  // ?demo=name starts that demo once the engine is up
+  if (params.get('demo')) extra.push('+demo', params.get('demo'));
+  // ?connect=host:port joins a server through the WebSocket bridge (web/ws-bridge.mjs);
+  // ?bridge=ws://host:port picks the bridge (default: this page's host, port 27961)
+  // A deployment can set defaults for these in site.js (window.WF_SITE = { bridge, connect }).
+  const site = window.WF_SITE || {};
+  const bridge = params.get('bridge') || site.bridge;
+  const connect = params.get('connect') || (!params.get('demo') && site.connect);
+  if (bridge) extra.unshift('+set', 'net_bridge', bridge);
+  if (connect) extra.push('+connect', connect);
+
+  var Module = {
+    canvas: $('canvas'),
+    // ?fps=60 drives frames from a timer instead of requestAnimationFrame (useful in background tabs)
+    wfLoopFps: parseInt(params.get('fps') || '0', 10),
+    arguments: ['+set', 'vid_fullscreen', '0', '+set', 'vid_width', String(w), '+set', 'vid_height', String(h),
+                '+set', 'vid_borderless', '0', ...extra],
+    // the renderer reports every optional material layer it looks for and doesn't find; keep
+    // those in the browser console only, so the on-page log shows what matters
+    print: (t) => {
+      console.log(t);
+      if (!/^(\^3)?(Missing image:|WARNING: shader .* has a stage with no image)/.test(t)) appendLog(t);
+      if (/^Connecting to /.test(t)) {
+        embedStatus('Connecting to the server…');
+        // the engine and its configs are up by now. Embedded, the view is for watching only: no key or
+        // mouse bindings (attack and jump would switch camera modes and players)
+        if (embed && !engineReady) setTimeout(() => { engineReady = true; wfExec('unbindall'); embedCmd('init', 'echo'); });
+      }
+      // a relay first sends its lobby, then the channel's stream (its map's texture bundle mounts then)
+      else if (/^Loaded pk3 file .*\/zz_web_map_/.test(t) || /^Reading a .* stream/.test(t) && ++streams >= 2) embedStatus('');
+      else if (/^(Connection refused|Server disconnected|.*timed out)/i.test(t) || /^Can't reach the network bridge/.test(t)) embedStatus('Lost the connection, retrying…');
+    },
+    printErr: (t) => { console.warn(t); appendLog(t, 'err'); },
+    setStatus: (t) => {
+      statusEl.textContent = t || 'Running';
+      // the engine and its boot data loading, before anything else: "Downloading data... (12/345)"
+      const m = /\((\d+)\/(\d+)\)/.exec(t || '');
+      embedDownload(m && +m[2] ? { label: 'Loading the game…', loaded: +m[1], total: +m[2] } : null);
+    },
+    monitorRunDependencies: (left) => { if (left) statusEl.textContent = 'Preparing… (' + left + ')'; },
+    onRuntimeInitialized: () => { listDemos(); setInterval(updateDemoBar, 250); logRenderer(); },
+  };
+  window.onerror = (msg) => { statusEl.textContent = 'Error: ' + msg; };
+
+  // --- engine bridge
+  window.wfExec = (cmd) => Module.ccall('WF_Exec', null, ['string'], [cmd]);
+  const demoState = () => JSON.parse(Module.ccall('WF_GetDemoState', 'string', [], []));
+
+  // which GPU and graphics API the browser runs WebGL on (rendering bugs often depend on it)
+  function logRenderer() {
+    const gl = $('canvas').getContext('webgl2'), ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    if (ext) appendLog('Browser WebGL: ' + gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) + ' — ' + navigator.userAgent);
+  }
+
+  // --- demo picker
+  function listDemos() {
+    const sel = $('demos');
+    let files = [];
+    try { files = Module.FS.readdir('/basewf/demos').filter((f) => /\.wfdz\d+$/.test(f)).sort(); } catch (e) {}
+    for (const f of files) sel.add(new Option(f.replace(/\.wfdz\d+$/, ''), f));
+    sel.onchange = () => { if (sel.value) { wfExec('demo ' + sel.value); sel.selectedIndex = 0; } };
+  }
+
+  // --- demo controls
+  const fmt = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+  let seeking = false;
+  function updateDemoBar() {
+    const st = demoState();
+    $('demobar').hidden = !st.playing;
+    if (!st.playing) return;
+    const t = st.time / 1000, d = Math.max(st.duration, Math.ceil(t));
+    $('play').textContent = st.paused ? '▶' : '⏸';
+    $('clock').textContent = fmt(t) + ' / ' + (st.duration ? fmt(st.duration) : '?');
+    if (!seeking) { $('seek').max = d; $('seek').value = Math.floor(t); }
+  }
+  $('play').onclick = () => wfExec('demopause');
+  $('back').onclick = () => wfExec('demojump -10');
+  $('fwd').onclick = () => wfExec('demojump +10');
+  $('seek').oninput = () => { seeking = true; $('clock').textContent = fmt($('seek').value) + ' / ' + fmt($('seek').max); };
+  $('seek').onchange = () => { wfExec('demojump ' + $('seek').value); seeking = false; };
+  $('speed').onchange = (e) => wfExec('timescale ' + e.target.value);
+  $('volume').oninput = (e) => wfExec('s_volume ' + e.target.value);
+  const toggle = (btn, on, off) => () => {
+    const p = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', p);
+    wfExec(p ? on : off);
+  };
+  $('third').onclick = toggle($('third'), 'cg_thirdPerson 1', 'cg_thirdPerson 0');
+  $('freefly').onclick = toggle($('freefly'), 'demoFreeFly on', 'demoFreeFly off');
+  // keep buttons from holding keyboard focus, so game keys go to the canvas
+  document.querySelectorAll('.bar button, .bar select, .bar input[type=range]').forEach((el) =>
+    el.addEventListener('pointerup', () => el.blur()));
+
+  // console command box -> engine
+  $('cmd').addEventListener('keydown', (e) => {
+    e.stopPropagation(); // keep keystrokes away from SDL
+    if (e.key === 'Enter' && e.target.value.trim()) {
+      appendLog(']' + e.target.value);
+      wfExec(e.target.value);
+      e.target.value = '';
+    }
+  });
+
+  // dev helper for hidden/throttled tabs: run N engine frames now, then copy the frame into an
+  // <img> overlay (the drawing buffer is only readable in the same task that rendered it)
+  window.wfShot = (frames = 1, msec = 33) => {
+    const c = Module.canvas, gl = c.getContext('webgl2');
+    Module.ccall('WF_RunFrames', null, ['number', 'number'], [frames, msec]);
+    const w = c.width, h = c.height, px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const o = document.createElement('canvas'); o.width = w; o.height = h;
+    const ctx = o.getContext('2d'), id = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) id.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+    ctx.putImageData(id, 0, 0);
+    let img = $('shot');
+    if (!img) {
+      img = document.createElement('img'); img.id = 'shot';
+      img.style = 'position:fixed;left:0;top:0;width:100vw;z-index:99;pointer-events:none';
+      document.body.appendChild(img);
+    }
+    img.src = o.toDataURL();
+    updateDemoBar();
+    return gl.getError();
+  };
+</script>
+<script src="assets.js"></script>
+<script>
+  // download progress for on-demand game data (assets.js)
+  Module.wfAssets.onprogress = (p) => {
+    // embedded: in the status overlay. Once the data is in, the map itself still has to load.
+    embedDownload(p && { label: 'Downloading game data…', loaded: p.loaded, total: p.total });
+    if (!p && embedText === 'Connecting to the server…') embedStatus('Loading the map…');
+    const el = $('download');
+    el.hidden = !p;
+    if (!p) return;
+    el.querySelector('span').textContent = 'Downloading game data… ' + mb(p.loaded) + ' / ' + mb(p.total) + ' MB';
+    el.querySelector('progress').max = p.total;
+    el.querySelector('progress').value = p.loaded;
+  };
+</script>
+<script src="warfork-data.js"></script>
+<script async src="warfork.js"></script>
+</body>
+</html>

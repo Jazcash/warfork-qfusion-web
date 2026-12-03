@@ -36,6 +36,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <sys/socket.h>
 #include <sys/time.h>
 #endif
+#include "net_ws.h"
 
 #define	MAX_LOOPBACK	4
 
@@ -438,6 +439,11 @@ static bool NET_SocketMakeBroadcastCapable( socket_handle_t handle )
 {
 	int num = 1;
 
+#ifdef __EMSCRIPTEN__
+	// browser sockets have no LAN broadcast; LAN server discovery is simply unavailable
+	return true;
+#endif
+
 	if( setsockopt( handle, SOL_SOCKET, SO_BROADCAST, (char *)&num, sizeof( num ) ) == SOCKET_ERROR )
 	{
 		NET_SetErrorStringFromLastError( "setsockopt" );
@@ -506,6 +512,10 @@ static int NET_UDP_GetPacket( const socket_t *socket, netadr_t *address, msg_t *
 	assert( message );
 	assert( message->data );
 	assert( message->maxsize > 0 );
+
+#ifdef __EMSCRIPTEN__
+	return NET_WS_GetPacket( address, message );
+#endif
 
 	fromlen = sizeof( from );
 	ret = recvfrom( socket->handle, (char*)message->data, message->maxsize, 0, (struct sockaddr *)&from, &fromlen );
@@ -600,6 +610,10 @@ static bool NET_UDP_SendPacket( const socket_t *socket, const void *data, size_t
 	assert( address );
 	assert( length > 0 );
 
+#ifdef __EMSCRIPTEN__
+	return NET_WS_SendPacket( data, length, address );
+#endif
+
 	if( !AddressToSockaddress( address, &addr ) )
 		return false;
 
@@ -655,6 +669,22 @@ static bool NET_IP_OpenSocket( socket_t *sock, const netadr_t *address, socket_t
 		Com_Printf( "Opening %s/%s socket: %s\n", stype, proto, NET_AddressToString( address ) );
 	}
 
+#ifdef __EMSCRIPTEN__
+	// UDP goes through the WebSocket bridge (net_ws.c), which only carries IPv4
+	if( socktype != SOCKET_UDP || address->type != NA_IP )
+	{
+		NET_SetErrorString( "Not available in the browser" );
+		return false;
+	}
+	NET_WS_Open();
+	sock->open = true;
+	sock->type = socktype;
+	sock->address = *address;
+	sock->server = server;
+	sock->handle = 0;
+	return true;
+#endif
+
 	if( ( newsocket = OpenSocket( socktype, ( address->type == NA_IP6 ? true : false ) ) ) == INVALID_SOCKET )
 		return false;
 
@@ -706,7 +736,9 @@ static void NET_UDP_CloseSocket( socket_t *socket )
 	if( !socket->open )
 		return;
 
+#ifndef __EMSCRIPTEN__
 	Sys_NET_SocketClose( socket->handle );
+#endif
 	socket->handle = 0;
 	socket->open = false;
 }
@@ -1653,6 +1685,12 @@ static bool StringToSockaddress( const char *s, struct sockaddr_storage *sadr )
 		hints.ai_family = addr_family;
 		hints.ai_socktype = SOCK_DGRAM;
 		//hints.ai_flags = AI_NUMERICHOST;
+
+#ifdef __EMSCRIPTEN__
+		// no DNS in the browser: the bridge resolves names (net_ws.c)
+		if( NET_WS_ResolveHost( addr_copy, port_copy, sadr ) )
+			return true;
+#endif
 
 		err = getaddrinfo( addr_copy, port_copy, &hints, &addrinf );
 		if ( err == 0 && addrinf != NULL )

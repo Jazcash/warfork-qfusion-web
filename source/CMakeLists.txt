@@ -77,6 +77,31 @@ if (USE_CRASHPAD)
     add_definitions(-DUSE_CRASHPAD=1)
 endif()
 
+# Browser (WebAssembly) build: a spectator-oriented client only.
+# The executable is an emscripten MAIN_MODULE; ref_gl, cgame, ui and ftlib are
+# SIDE_MODULEs dlopen'ed from the virtual filesystem, exactly like the .so files on Linux.
+if (EMSCRIPTEN)
+    set(USE_SDL2 1)
+    set(USE_GRAPHICS_NRI OFF)
+    set(USE_CRASHPAD OFF)
+    set(TRACY_ENABLE OFF CACHE BOOL "Enable profiling" FORCE)
+    # SDL2, FreeType and Ogg/Vorbis come from emscripten ports instead of source/extern;
+    # they are linked into the main module, which exports them to the side modules
+    add_compile_options("-sUSE_SDL=2" "-sUSE_FREETYPE=1" "-sUSE_OGG=1" "-sUSE_VORBIS=1")
+    # libcurl is optional and dlopen'ed at runtime; it is simply absent
+    add_definitions(-DLIBCURL_RUNTIME)
+    set(CMAKE_SHARED_LIBRARY_PREFIX "lib")
+    set(CMAKE_SHARED_LIBRARY_SUFFIX "_wasm32.so")
+    # bind each side module's own symbols (Com_Printf, Sys_Error, ...) locally
+    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-Bsymbolic")
+    # readable function names in browser stack traces, plus runtime checks
+    option(WASM_DEBUG "Keep function names and enable emscripten assertions" ON)
+    if (WASM_DEBUG)
+        set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} --profiling-funcs")
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --profiling-funcs -sASSERTIONS=1")
+    endif()
+endif()
+
 # Capture the current git commit hash so it can be sent as a Crashpad
 # annotation (sentry[release] / sentry[tags][git_commit]). Falls back to
 # "unknown" for tarball builds without a .git directory.
@@ -94,7 +119,9 @@ add_definitions(-DAPP_GIT_COMMIT="${GIT_COMMIT_HASH}")
 
 set(ANGELSCRIPT_DIR ${CMAKE_HOME_DIRECTORY}/../third-party/angelscript/sdk/angelscript)
 set(ANGELSCRIPT_INCLUDE_DIR ${ANGELSCRIPT_DIR}/include/)
-add_subdirectory(${ANGELSCRIPT_DIR}/projects/cmake ${ANGELSCRIPT_DIR}/lib/)
+if (NOT EMSCRIPTEN)
+    add_subdirectory(${ANGELSCRIPT_DIR}/projects/cmake ${ANGELSCRIPT_DIR}/lib/)
+endif()
 
 
 set(LIBROCKET_DIR ${CMAKE_HOME_DIRECTORY}/../third-party/libRocket)
@@ -347,6 +374,18 @@ add_subdirectory(extern)
 add_subdirectory(qcore)
 
 add_subdirectory(ref_base)
+
+if (EMSCRIPTEN)
+    add_subdirectory(cgame)
+    add_subdirectory(steamshim)
+    add_subdirectory(ftlib)
+    add_subdirectory(ref_gl)
+    add_subdirectory(snd_openal)
+    add_subdirectory(ui)
+    add_subdirectory(client)
+    return()
+endif()
+
 add_subdirectory(angelwrap)
 add_subdirectory(cgame)
 add_subdirectory(game)

@@ -324,7 +324,48 @@ typedef int socket_handle_t;
 
 //==============================================
 
-#if (defined __i386__ || defined __x86_64__) && defined __GNUC__
+#if defined ( __EMSCRIPTEN__ )
+
+#define HAVE_INLINE
+
+#ifndef HAVE_STRCASECMP
+#define HAVE_STRCASECMP
+#endif
+
+// engine modules are built as emscripten SIDE_MODULEs and dlopen'ed from the virtual FS
+#define LIB_DIRECTORY "libs"
+#define LIB_PREFIX "lib"
+#define LIB_SUFFIX ".so"
+
+// optional libraries normally dlopen'ed at runtime; absent in the browser build
+#define LIBCURL_LIBNAME "libcurl.so"
+#define LIBOGG_LIBNAME "libogg.so"
+#define LIBVORBIS_LIBNAME "libvorbis.so"
+#define LIBVORBISFILE_LIBNAME "libvorbisfile.so"
+#define LIBFREETYPE_LIBNAME "libfreetype.so"
+
+#define BUILDSTRING "Emscripten"
+#define OSNAME "Emscripten"
+#define STEAMQUERY_OS 'l'
+#define CPUSTRING "wasm32"
+#define ARCH "wasm32"
+
+#define VAR( x ) # x
+
+#include <alloca.h>
+
+typedef int ioctl_param_t;
+
+typedef int socket_handle_t;
+
+#define SOCKET_ERROR (-1)
+#define INVALID_SOCKET (-1)
+
+#endif
+
+//==============================================
+
+#if (defined __i386__ || defined __x86_64__) && defined __GNUC__ || defined __EMSCRIPTEN__
 #define HAVE__BUILTIN_ATOMIC
 #elif (defined _WIN32)
 #define HAVE__INTERLOCKED_API

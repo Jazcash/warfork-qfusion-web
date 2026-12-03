@@ -1094,6 +1094,9 @@ SERVER CONNECTING MESSAGES
 /*
 * CL_ParseServerData
 */
+// set by serverdata when the stream comes from a 2.15 server, see APP_PROTOCOL_VERSION_LEGACY
+static bool cl_legacyConfigstrings;
+
 static void CL_ParseServerData( msg_t *msg )
 {
 	const char *str, *gamedir, *serverinfo;
@@ -1112,8 +1115,11 @@ static void CL_ParseServerData( msg_t *msg )
 	// parse protocol version number
 	i = MSG_ReadLong( msg );
 
-	if( i != APP_PROTOCOL_VERSION && !(cls.demo.playing && i == APP_DEMO_PROTOCOL_VERSION) )
+	cl_legacyConfigstrings = cls.demo.playing ? i == APP_DEMO_PROTOCOL_VERSION_LEGACY : i == APP_PROTOCOL_VERSION_LEGACY;
+	if( i != APP_PROTOCOL_VERSION && !(cls.demo.playing && i == APP_DEMO_PROTOCOL_VERSION) && !cl_legacyConfigstrings )
 		Com_Error( ERR_DROP, "Server returned version %i, not %i", i, APP_PROTOCOL_VERSION );
+	if( cl_legacyConfigstrings )
+		Com_Printf( "Reading a 2.15 (protocol %i) stream\n", i );
 
 	cl.servercount = MSG_ReadLong( msg );
 	cl.snapFrameTime = (unsigned int)MSG_ReadShort( msg );
@@ -1235,7 +1241,10 @@ static void CL_ParseServerData( msg_t *msg )
 	cls.pure_restart = cls.sv_pure && old_sv_pure == false;
 	cls.sv_tv = ( sv_bitflags & SV_BITFLAGS_TVSERVER ) != 0;
 
-#ifdef PURE_CHEAT
+#if defined( PURE_CHEAT ) || defined( __EMSCRIPTEN__ )
+	// the browser's data is repacked into bundles (web/bundles.py) and its modules are built
+	// into the page, so none of it can match a server's pak checksums. pure is enforced by
+	// the client alone: ignoring it only means drawing with files the server didn't list
 	cls.sv_pure = cls.pure_restart = false;
 #endif
 
@@ -1447,6 +1456,14 @@ static void CL_ParseConfigstringCommand( void )
 		idx = atoi( Cmd_Argv( i ) );
 		s = Cmd_Argv( i + 1 );
 
+		if( cl_legacyConfigstrings ) {
+			// 2.15 has no CS_MOVEMENT: everything from it on sits one index lower,
+			// and the movement cooldowns are the fixed values 2.15 compiled in
+			if( idx >= CS_MOVEMENT )
+				idx++;
+			if( !cl.configstrings[CS_MOVEMENT][0] )
+				CL_UpdateConfigString( CS_MOVEMENT, "1000 1300 700" );
+		}
 
 		CL_UpdateConfigString( idx, s );
 	}
@@ -1665,7 +1682,15 @@ void CL_ParseServerMessage( msg_t *msg )
 			}
 			// fall through
 		case svc_servercs: // configstrings from demo files. they don't have acknowledge
-			CL_ParseServerCommand( msg );	
+			CL_ParseServerCommand( msg );
+#ifdef __EMSCRIPTEN__
+			if( CL_Web_PrecachePending() ) {
+				// that was a precache now waiting for game data: what follows needs the map
+				CL_Web_HoldMessage( msg );
+				TracyCZoneEnd( ctx );
+				return;
+			}
+#endif
 			break;
 
 		case svc_serverdata:

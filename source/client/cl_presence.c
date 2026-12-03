@@ -746,6 +746,10 @@ void CL_InitDiscord( void )
 		.joinRequest = CL_DiscordJoinRequest,
 		.errored = CL_DiscordDisconnected,
 	};
+#ifdef __EMSCRIPTEN__
+	// no Discord IPC from a browser tab
+	return;
+#endif
 	Discord_Initialize( G_STRINGIFY( DISCORD_APP_ID ), &handlers, 1, NULL );
 }
 

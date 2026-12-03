@@ -775,6 +775,19 @@ static int S_EnqueuedCmdsWaiter( sndCmdPipe_t *queue, pipeCmdHandler_t *cmdHandl
 /*
 * S_BackgroundUpdateProc
 */
+#ifdef __EMSCRIPTEN__
+/*
+* S_PumpBackgroundUpdate
+*
+* The browser build has no threads, so the backend runs on the main thread: handle
+* whatever the frontend has queued, and do the periodic update when it is due.
+*/
+void S_PumpBackgroundUpdate( void *queue )
+{
+	S_EnqueuedCmdsWaiter( queue, sndCmdHandlers, false );
+}
+#endif
+
 void *S_BackgroundUpdateProc( void *param )
 {
 	sndCmdPipe_t *s_cmdQueue = param;

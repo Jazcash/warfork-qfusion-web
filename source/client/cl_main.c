@@ -287,15 +287,24 @@ static void CL_Crash_f( void )
 */
 static void CL_SendConnectPacket( void )
 {
+	// the protocol to ask the server for: this build's, or 2.15's (APP_PROTOCOL_VERSION_LEGACY),
+	// which the browser client speaks by default since that is what servers run today
+#ifdef __EMSCRIPTEN__
+	cvar_t *cl_protocol = Cvar_Get( "cl_protocol", STR_TOSTR( APP_PROTOCOL_VERSION_LEGACY ), CVAR_ARCHIVE );
+#else
+	cvar_t *cl_protocol = Cvar_Get( "cl_protocol", STR_TOSTR( APP_PROTOCOL_VERSION ), CVAR_ARCHIVE );
+#endif
+	int protocol = cl_protocol->integer == APP_PROTOCOL_VERSION_LEGACY ? APP_PROTOCOL_VERSION_LEGACY : APP_PROTOCOL_VERSION;
+
 	userinfo_modified = false;
 
 	Com_DPrintf("CL_MM_Initialized: %d, cls.mm_ticket: %u\n", CL_MM_Initialized(), cls.mm_ticket );
 	if( CL_MM_Initialized() && cls.mm_ticket != 0 )
 		Netchan_OutOfBandPrint( cls.socket, &cls.serveraddress, "connect %i %i %i \"%s\" %i %u\n",
-				APP_PROTOCOL_VERSION, Netchan_GamePort(), cls.challenge, Cvar_Userinfo(), 0, cls.mm_ticket );
+				protocol, Netchan_GamePort(), cls.challenge, Cvar_Userinfo(), 0, cls.mm_ticket );
 	else
 		Netchan_OutOfBandPrint( cls.socket, &cls.serveraddress, "connect %i %i %i \"%s\" %i\n",
-				APP_PROTOCOL_VERSION, Netchan_GamePort(), cls.challenge, Cvar_Userinfo(), 0 );
+				protocol, Netchan_GamePort(), cls.challenge, Cvar_Userinfo(), 0 );
 }
 
 /*
@@ -1854,6 +1863,12 @@ void CL_RequestNextDownload( void )
 */
 void CL_Precache_f( void )
 {
+#ifdef __EMSCRIPTEN__
+	// the map's data may still have to be downloaded; cl_web.c calls us again when it is in
+	if( CL_Web_DeferPrecache() )
+		return;
+#endif
+
 	FS_RemovePurePaks();
 
 	if( cls.demo.playing )
@@ -2357,7 +2372,12 @@ static void CL_InitLocal( void )
 	cl_debug_serverCmd =	Cvar_Get( "cl_debug_serverCmd", "0", CVAR_ARCHIVE|CVAR_CHEAT );
 	cl_debug_timeDelta =	Cvar_Get( "cl_debug_timeDelta", "0", CVAR_ARCHIVE/*|CVAR_CHEAT*/ );
 
+#ifdef __EMSCRIPTEN__
+	// the browser gets game data as bundles from the page (cl_web.c), not from the server
+	cl_downloads =		Cvar_Get( "cl_downloads", "0", CVAR_READONLY );
+#else
 	cl_downloads =		Cvar_Get( "cl_downloads", "1", CVAR_ARCHIVE );
+#endif
 	cl_downloads_from_web =	Cvar_Get( "cl_downloads_from_web", "1", CVAR_ARCHIVE|CVAR_READONLY );
 	cl_downloads_from_web_timeout = Cvar_Get( "cl_downloads_from_web_timeout", "600", CVAR_ARCHIVE );
 	cl_download_allow_modules = Cvar_Get( "cl_download_allow_modules", "1", CVAR_ARCHIVE );
@@ -2819,6 +2839,10 @@ static void CL_NetFrame( int realmsec, int gamemsec )
 	// read packets from server
 	if( realmsec > 5000 )  // if in the debugger last frame, don't timeout
 		cls.lastPacketReceivedTime = cls.realtime;
+
+#ifdef __EMSCRIPTEN__
+	CL_Web_Frame();
+#endif
 
 	if( cls.demo.playing ) {
 		CL_ReadDemoPackets(); // fetch results from demo file

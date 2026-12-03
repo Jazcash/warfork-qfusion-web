@@ -206,7 +206,12 @@ static void S_OpenBackgroundTrackTask( bgTrack_t *track )
 {
 	s_bgTrackLoading = true;
 	s_bgTrackBuffering = false;
+#ifdef __EMSCRIPTEN__
+	// no threads in the browser build: open the track right away
+	S_OpenBackgroundTrackProc( track );
+#else
 	s_bgOpenThread = trap_Thread_Create( S_OpenBackgroundTrackProc, track );
+#endif
 }
 
 /*

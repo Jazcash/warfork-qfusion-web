@@ -435,6 +435,14 @@ void CL_Reconnect_f( void );
 void CL_ServerReconnect_f( void );
 void CL_Changing_f( void );
 void CL_Precache_f( void );
+
+#ifdef __EMSCRIPTEN__
+// cl_web.c: game data fetched on demand by the page
+bool CL_Web_DeferPrecache( void );
+bool CL_Web_PrecachePending( void );
+void CL_Web_HoldMessage( const msg_t *msg );
+void CL_Web_Frame( void );
+#endif
 void CL_ForwardToServer_f( void );
 void CL_ServerDisconnect_f( void );
 

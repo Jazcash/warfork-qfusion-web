@@ -646,6 +646,17 @@ snapshot_t *SNAP_ParseFrame( msg_t *msg, snapshot_t *lastFrame, int *suppressCou
 
 	// read areabits
 	len = (size_t)MSG_ReadByte( msg );
+#ifdef __EMSCRIPTEN__
+	// The browser client loads a map only once its data has downloaded (client/cl_web.c), and a
+	// WarforkTV relay sends frames meanwhile. With no map there are no areas yet: read past this
+	// frame's areabits and drop the frame, rather than the connection.
+	if( len > newframe->areabytes && !newframe->areabytes )
+	{
+		MSG_SkipData( msg, len );
+		newframe->valid = false;
+		len = 0;
+	}
+#endif
 	if( len > newframe->areabytes )
 		Com_Error( ERR_DROP, "Invalid areabits size: %u > %u", len, newframe->areabytes );
 	memset( newframe->areabits, 0, newframe->areabytes );

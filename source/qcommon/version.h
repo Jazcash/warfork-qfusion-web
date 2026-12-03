@@ -50,6 +50,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define APP_DEMO_PROTOCOL_VERSION   23
 #endif
 
+// The 2.15 releases (network protocol 26, demo protocol 22). Their snapshot format is the same;
+// the difference that matters to a spectating client is that 2.16 inserted CS_MOVEMENT at
+// configstring 32, shifting every configstring after it up by one. The client can read
+// these streams by remapping configstring indices (see CL_ParseConfigstringCommand).
+#define APP_PROTOCOL_VERSION_LEGACY      26
+#define APP_DEMO_PROTOCOL_VERSION_LEGACY 22
 #define APP_DEMO_PROTOCOL_VERSION_STR STR_TOSTR( APP_DEMO_PROTOCOL_VERSION )
 #define APP_DEMO_EXTENSION_STR        ".wfdz" APP_DEMO_PROTOCOL_VERSION_STR
 #define APP_URI_SCHEME                APPLICATION "://"

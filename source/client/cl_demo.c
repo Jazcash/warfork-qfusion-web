@@ -331,12 +331,25 @@ void CL_ReadDemoPackets( void )
 		return;
 	}
 
+#ifdef __EMSCRIPTEN__
+	// waiting for the map's data: hold the demo where the precache command left it
+	if( CL_Web_PrecachePending() ) {
+		return;
+	}
+#endif
+
 	while( cls.demo.playing && ( cl.receivedSnapNum <= 0 || !cl.snapShots[cl.receivedSnapNum&UPDATE_MASK].valid || cl.snapShots[cl.receivedSnapNum&UPDATE_MASK].serverTime < cl.serverTime ) )
 	{
 		CL_ReadDemoMessage();
 		if( cls.demo.paused ) {
 			return;
 		}
+#ifdef __EMSCRIPTEN__
+		// that message's precache is now waiting for game data
+		if( CL_Web_PrecachePending() ) {
+			return;
+		}
+#endif
 	}
 
 	cls.demo.time = cls.gametime;
@@ -397,6 +410,12 @@ static void CL_StartDemo( const char *demoname, bool pause_on_stop )
 
 	if( filename ) {
 		tempdemofilelen = FS_FOpenFile( filename, &tempdemofilehandle, FS_READ );	// open the demo file
+	}
+
+	if( !tempdemofilehandle && filename && !COM_FileExtension( servername ) ) {
+		// no extension given: also try demos recorded by 2.15 ( APP_DEMO_PROTOCOL_VERSION_LEGACY )
+		Q_snprintfz( name, name_size, "demos/%s.wfdz%i", servername, APP_DEMO_PROTOCOL_VERSION_LEGACY );
+		tempdemofilelen = FS_FOpenFile( name, &tempdemofilehandle, FS_READ );
 	}
 
 	if( !tempdemofilehandle ) {

@@ -1388,8 +1388,38 @@ typedef struct
 	bool allowdemo;
 } cgcmd_t;
 
+#ifdef __EMSCRIPTEN__
+/*
+* CG_Cmd_ChasePlayer_f
+*
+* "chaseplayer <playerNum>": when watching a WarforkTV relay or a multiview demo (every player's
+* view is in the stream), show that player's view, first person. The browser viewer's page uses it
+* to follow whoever the server's camera director picks (jazcash.com, live.json "follow").
+*/
+static void CG_Cmd_ChasePlayer_f( void )
+{
+	int i, num;
+
+	if( trap_Cmd_Argc() < 2 || !cg.frame.multipov )
+		return;
+	num = atoi( trap_Cmd_Argv( 1 ) );
+	for( i = 0; i < cg.frame.numplayers; i++ )
+	{
+		if( (int)cg.frame.playerStates[i].playerNum == num && cg.frame.playerStates[i].pmove.pm_type != PM_SPECTATOR )
+		{
+			cg.multiviewPlayerNum = num;
+			chaseCam.mode = CAM_INEYES;
+			return;
+		}
+	}
+}
+#endif
+
 static const cgcmd_t cgcmds[] =
 {
+#ifdef __EMSCRIPTEN__
+	{ "chaseplayer", CG_Cmd_ChasePlayer_f, true },
+#endif
 	{ "score", CG_ToggleScores_f, true },
 	{ "+scores", CG_ScoresOn_f, true },
 	{ "-scores", CG_ScoresOff_f, true },

@@ -161,6 +161,12 @@ static int CL_UIModule_PlayerNum( void )
 
 //==============================================
 
+#ifdef __EMSCRIPTEN__
+static void CL_UIModule_NoMenu_f( void )
+{
+}
+#endif
+
 /*
 * CL_UIModule_Init
 */
@@ -176,6 +182,24 @@ void CL_UIModule_Init( void )
 	CL_UIModule_Shutdown();
 
 	Com_Printf( "------- UI initialization -------\n" );
+
+#ifdef __EMSCRIPTEN__
+	// The menu UI is scripted with AngelScript, which needs a portability layer to run
+	// in WebAssembly. The browser client is a spectator and runs without menus.
+	Com_Printf( "UI module disabled in the browser build\n" );
+	uie = NULL;
+	{
+		// the game and cgame still ask for menus (e.g. at the end of a demo): accept and ignore
+		static const char *const menuCmds[] = { "menu_open", "menu_quick", "menu_close", "menu_force", "menu_modal" };
+		static bool added;
+		size_t i;
+
+		for( i = 0; !added && i < sizeof( menuCmds ) / sizeof( menuCmds[0] ); i++ )
+			Cmd_AddCommand( menuCmds[i], CL_UIModule_NoMenu_f );
+		added = true;
+	}
+	return;
+#endif
 
 	ui_mempool = _Mem_AllocPool( NULL, "User Interface", MEMPOOL_USERINTERFACE, __FILE__, __LINE__ );
 

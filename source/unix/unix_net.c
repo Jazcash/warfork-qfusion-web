@@ -26,7 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <sys/param.h>
 #include <sys/ioctl.h>
 #include <sys/uio.h>
-#if !defined ( __APPLE__ )
+#if !defined ( __APPLE__ ) && !defined ( __EMSCRIPTEN__ )
 #include <sys/sendfile.h>
 #endif
 #include <errno.h>
@@ -82,7 +82,12 @@ int64_t Sys_NET_SendFile( socket_handle_t handle, int fileno, size_t offset, siz
 {
 	off_t len;
 	off_t _offset = offset;
-#if defined ( __APPLE__ )
+#if defined ( __EMSCRIPTEN__ )
+	// only used by the built-in HTTP server, which the browser client never runs
+	ssize_t result = -1;
+	len = 0;
+	errno = ENOSYS;
+#elif defined ( __APPLE__ )
 	len = count;
 	ssize_t result = sendfile( fileno, handle, _offset, &len, NULL, 0 );
 	result = len;

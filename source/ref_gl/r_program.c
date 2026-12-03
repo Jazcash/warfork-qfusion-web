@@ -164,7 +164,7 @@ static glsl_program_t *r_glslprograms_hash[GLSL_PROGRAM_TYPE_MAXTYPE][GLSL_PROGR
 static int r_glslbincache_storemode;
 
 static void RP_GetUniformLocations( glsl_program_t *program );
-static void RP_BindAttrbibutesLocations( glsl_program_t *program );
+static void RP_BindAttrbibutesLocations( glsl_program_t *program, r_glslfeat_t features );
 
 static void *RP_GetProgramBinary( int elem, int *format, unsigned *length );
 static int RP_RegisterProgramBinary( int type, const char *name, const char *deformsKey, 
@@ -1051,16 +1051,17 @@ static const glsl_feature_t * const glsl_programtypes_features[] =
 
 #define QF_BUILTIN_GLSL_MACROS_GLSL300ES "" \
 "#ifdef VERTEX_SHADER\n" \
+/* the passes of a multi-pass shader (e.g. a decal's lightmap pass, drawn with depthFunc equal) \
+   run different programs, and only an invariant position is the same in all of them: without \
+   it WebGL on Direct3D (ANGLE) rounds each program differently and the later passes flicker */ \
+"invariant gl_Position;\n" \
 "# define qf_varying out\n" \
 "# define qf_flat_varying flat out\n" \
 "# define qf_attribute in\n" \
 "#endif\n" \
 "#ifdef FRAGMENT_SHADER\n" \
-"# ifdef QF_FRAGMENT_PRECISION_HIGH\n" \
 "   precision highp float;\n" \
-"# else\n" \
-"   precision mediump float;\n" \
-"# endif\n" \
+"   precision highp int;\n" \
 "  precision lowp sampler2DArray;\n" \
 "  precision lowp sampler3D;\n" \
 "  precision lowp sampler2DShadow;\n" \
@@ -1869,7 +1870,7 @@ static int RP_RegisterProgramBinary( int type, const char *name, const char *def
 	// compile
 	//
 
-	RP_BindAttrbibutesLocations( program );
+	RP_BindAttrbibutesLocations( program, features );
 
 	// vertex shader
 	shaderStrings[shaderTypeIdx] = "#define VERTEX_SHADER\n";
@@ -2807,16 +2808,20 @@ static void RP_GetUniformLocations( glsl_program_t *program )
 /*
 * RP_BindAttrbibutesLocations
 */
-static void RP_BindAttrbibutesLocations( glsl_program_t *program )
+static void RP_BindAttrbibutesLocations( glsl_program_t *program, r_glslfeat_t features )
 {
 	qglBindAttribLocationARB( program->object, VATTRIB_POSITION, "a_Position" ); 
-	qglBindAttribLocationARB( program->object, VATTRIB_SVECTOR, "a_SVector" ); 
-	qglBindAttribLocationARB( program->object, VATTRIB_NORMAL, "a_Normal" ); 
+	// autosprite2 reads its axes from the svector stream. WebGL refuses to link a program that
+	// binds two declared attributes to one location, so bind only the name that program reads.
+	if( features & GLSL_SHADER_COMMON_AUTOSPRITE2 )
+		qglBindAttribLocationARB( program->object, VATTRIB_SVECTOR, "a_SpriteRightUpAxis" );
+	else
+		qglBindAttribLocationARB( program->object, VATTRIB_SVECTOR, "a_SVector" );
+	qglBindAttribLocationARB( program->object, VATTRIB_NORMAL, "a_Normal" );
 	qglBindAttribLocationARB( program->object, VATTRIB_COLOR0, "a_Color" );
 	qglBindAttribLocationARB( program->object, VATTRIB_TEXCOORDS, "a_TexCoord" );
 
 	qglBindAttribLocationARB( program->object, VATTRIB_SPRITEPOINT, "a_SpritePoint" );
-	qglBindAttribLocationARB( program->object, VATTRIB_SVECTOR, "a_SpriteRightUpAxis" );
 
 	qglBindAttribLocationARB( program->object, VATTRIB_BONESINDICES, "a_BonesIndices" );
 	qglBindAttribLocationARB( program->object, VATTRIB_BONESWEIGHTS, "a_BonesWeights" );
@@ -2833,9 +2838,12 @@ static void RP_BindAttrbibutesLocations( glsl_program_t *program )
 		qglBindAttribLocationARB( program->object, VATTRIB_INSTANCE_XYZS, "a_InstancePosAndScale" );
 	}
 
+#ifndef GL_ES_VERSION_2_0
+	// GLSL ES 3.00 has no glBindFragDataLocation; the single output binds to location 0
 	if( glConfig.shadingLanguageVersion >= 130 ) {
 		qglBindFragDataLocation( program->object, 0, "qf_FragColor" );
 	}
+#endif
 }
 
 /*

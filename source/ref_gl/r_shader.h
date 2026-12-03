@@ -293,6 +293,9 @@ typedef struct shader_s
 #define		Shader_ReadDepth(s) ((s)->flags & SHADER_SOFT_PARTICLE)
 
 void		R_InitShaders( void );
+#ifdef __EMSCRIPTEN__
+void		R_RescanShaderScripts( void );
+#endif
 void		R_ShutdownShaders( void );
 
 void		R_UploadCinematicShader( const shader_t *shader );

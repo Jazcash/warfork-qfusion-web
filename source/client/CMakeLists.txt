@@ -213,8 +213,71 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
     set(BUNDLE_RESOURCES "")
 endif()
 
+if (EMSCRIPTEN)
+    set(CLIENT_PLATFORM_HEADERS "")
+    file(GLOB CLIENT_PLATFORM_SOURCES
+        "../unix/unix_fs.c"
+        "../unix/unix_net.c"
+        "../unix/unix_sys.c"
+        "../emscripten/em_threads.c"
+        "cl_web.c"
+        "../qcommon/net_ws.c"
+        "../null/sys_vfs_null.c"
+
+        "../sdl/sdl_input.c"
+        "../sdl/sdl_input_joy.c"
+        "../sdl/sdl_input_unix.c"
+        "../sdl/sdl_vid.c"
+        "../sdl/sdl_sys.c"
+        "../sdl/sdl_clipboard.c"
+        "../sdl/sdl_time.c"
+        "../sdl/sdl_lib.c"
+        "../sdl/sdl_client.c"
+
+        "./win/sdl_win.c"
+
+        "${DISCORD_INCLUDE_DIR}/connection_unix.cpp"
+        "${DISCORD_INCLUDE_DIR}/discord_register_linux.cpp"
+    )
+    set(CLIENT_PLATFORM_LIBRARIES SDL2::SDL2)
+    set(CLIENT_BINARY_TYPE "")
+    set(BUNDLE_RESOURCES "")
+endif()
+
 add_executable(${QFUSION_CLIENT_NAME} ${CLIENT_BINARY_TYPE} ${CLIENT_HEADERS} ${CLIENT_PLATFORM_HEADERS} ${CLIENT_COMMON_SOURCES} ${CLIENT_PLATFORM_SOURCES} ${BUNDLE_RESOURCES} )
-add_dependencies(${QFUSION_CLIENT_NAME} angelwrap cgame cin ftlib game ref_gl snd_openal ui)
+if (EMSCRIPTEN)
+    add_dependencies(${QFUSION_CLIENT_NAME} cgame ftlib ref_gl snd_openal ui)
+    # no threads in the browser build
+    target_compile_definitions(${QFUSION_CLIENT_NAME} PRIVATE DISCORD_DISABLE_IO_THREAD)
+    set(CMAKE_EXECUTABLE_SUFFIX ".html")
+    set_target_properties(${QFUSION_CLIENT_NAME} PROPERTIES SUFFIX ".html")
+    target_link_options(${QFUSION_CLIENT_NAME} PRIVATE
+        "-sMAIN_MODULE=1"
+        "-sMAX_WEBGL_VERSION=2"
+        "-sMIN_WEBGL_VERSION=2"
+        "-sFULL_ES3=1"
+        "-sGL_ENABLE_GET_PROC_ADDRESS=1"
+        "-sALLOW_MEMORY_GROWTH=1"
+        "-sINITIAL_MEMORY=268435456"
+        "-sSTACK_SIZE=8388608"
+        "-sFORCE_FILESYSTEM=1"
+        "-sEXIT_RUNTIME=0"
+        "-lidbfs.js"
+        # side modules resolve these from the main module:
+        # FreeType for ftlib, and the C++ throw entry point for cgame/ui
+        "-sUSE_FREETYPE=1"
+        "-sUSE_OGG=1"
+        "-sUSE_VORBIS=1"
+        "-lopenal"
+        # UDP over a WebSocket bridge (qcommon/net_ws.c)
+        "-lwebsocket.js"
+        "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=['__cxa_throw']"
+        # page <-> engine bridge (WF_Exec runs console commands)
+        "-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap','FS']"
+    )
+else()
+    add_dependencies(${QFUSION_CLIENT_NAME} angelwrap cgame cin ftlib game ref_gl snd_openal ui)
+endif()
 set(STEAMSHIMPARENT_LIBRARY steamshim_parent)
 
 execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY ${CMAKE_HOME_DIRECTORY}/.. OUTPUT_VARIABLE GIT_COMMIT_HASH OUTPUT_STRIP_TRAILING_WHITESPACE)

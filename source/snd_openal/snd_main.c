@@ -23,6 +23,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 static sndCmdPipe_t *s_cmdPipe;
 
+#ifdef __EMSCRIPTEN__
+// no threads in the browser build: the backend is pumped on the main thread
+#define S_FinishSoundCmdPipe( q ) S_PumpBackgroundUpdate( q )
+#define trap_Thread_Create( f, p ) NULL
+#endif
+
 static struct qthread_s *s_backThread;
 
 struct mempool_s *soundpool;
@@ -472,6 +478,10 @@ void SF_Update( const vec3_t origin, const vec3_t velocity, const mat3_t axis, b
 	}
 
 	S_IssueSetListenerCmd( s_cmdPipe, origin, velocity, axis, avidump );
+
+#ifdef __EMSCRIPTEN__
+	S_PumpBackgroundUpdate( s_cmdPipe );
+#endif
 }
 
 /*

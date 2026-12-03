@@ -1953,10 +1953,88 @@ static unsigned int Shader_GetCache( const char *name, shadercache_t **cache )
 	return key;
 }
 
+#ifdef __EMSCRIPTEN__
+// names of the shader scripts already in the cache, so R_RescanShaderScripts only parses new ones
+typedef struct shaderscript_s {
+	struct shaderscript_s *next;
+	char *name;
+} shaderscript_t;
+static shaderscript_t *r_shaderScripts;
+
+static bool Shader_ScriptLoaded( const char *filename )
+{
+	shaderscript_t *s;
+	for( s = r_shaderScripts; s; s = s->next ) {
+		if( !Q_stricmp( s->name, filename ) )
+			return true;
+	}
+	return false;
+}
+
+static void Shader_MarkScriptLoaded( const char *filename )
+{
+	shaderscript_t *s = R_Malloc( sizeof( *s ) );
+	s->name = R_CopyString( filename );
+	s->next = r_shaderScripts;
+	r_shaderScripts = s;
+}
+
+static void Shader_FreeScriptList( void )
+{
+	shaderscript_t *s, *next;
+	for( s = r_shaderScripts; s; s = next ) {
+		next = s->next;
+		R_Free( s->name );
+		R_Free( s );
+	}
+	r_shaderScripts = NULL;
+}
+#endif
+
+static int R_LoadShaderScripts( bool onlyNew );
+
 /*
 * R_PrecacheShaders
 */
 static void R_InitShadersCache( void )
+{
+	r_shaderTemplateBuf = NULL;
+
+	memset( shadercache_hash, 0, sizeof( shadercache_t * )*SHADERCACHE_HASH_SIZE );
+#ifdef __EMSCRIPTEN__
+	Shader_FreeScriptList();
+#endif
+
+	Com_Printf( "Initializing Shaders:\n" );
+
+	if( !R_LoadShaderScripts( false ) ) {
+		ri.Com_Error( ERR_DROP, "Could not find any shaders!" );
+	}
+
+	Com_Printf( "--------------------------------------\n" );
+}
+
+#ifdef __EMSCRIPTEN__
+/*
+* R_RescanShaderScripts
+*
+* The browser client mounts game data (a map's own .pk3 included) after the renderer has
+* started, so shader scripts that came with it were never parsed. Without them the map's
+* surfaces fall back to default materials: decals lose their polygon offset and z-fight
+* with their walls. Called at the start of each registration, before the map loads.
+*/
+void R_RescanShaderScripts( void )
+{
+	R_LoadShaderScripts( true );
+}
+#endif
+
+/*
+* R_LoadShaderScripts
+*
+* Returns the number of shader scripts found.
+*/
+static int R_LoadShaderScripts( bool onlyNew )
 {
 	int d;
 	int i, j, k, numfiles;
@@ -1964,12 +2042,6 @@ static void R_InitShadersCache( void )
 	const char *fileptr;
 	char shaderPaths[1024];
 	const char *dirs[3] = { "<scripts", ">scripts", "scripts" };
-
-	r_shaderTemplateBuf = NULL;
-
-	memset( shadercache_hash, 0, sizeof( shadercache_t * )*SHADERCACHE_HASH_SIZE );
-	
-	Com_Printf( "Initializing Shaders:\n" );
 
 	numfiles_total = 0;
 	for( d = 0; d < 3; d++ ) {
@@ -1993,7 +2065,14 @@ static void R_InitShadersCache( void )
 
 			fileptr = shaderPaths;
 			for( j = 0; j < k; j++ ) {
+#ifdef __EMSCRIPTEN__
+				if( !onlyNew || !Shader_ScriptLoaded( fileptr ) ) {
+					Shader_MakeCache( fileptr );
+					Shader_MarkScriptLoaded( fileptr );
+				}
+#else
 				Shader_MakeCache( fileptr );
+#endif
 
 				fileptr += strlen( fileptr ) + 1;
 				if( !*fileptr ) {
@@ -2003,11 +2082,7 @@ static void R_InitShadersCache( void )
 		}
 	}
 
-	if( !numfiles_total ) {
-		ri.Com_Error( ERR_DROP, "Could not find any shaders!" );
-	}
-
-	Com_Printf( "--------------------------------------\n" );
+	return numfiles_total;
 }
 
 /*
@@ -2188,6 +2263,9 @@ void R_ShutdownShaders( void )
 	r_shortShaderNameSize = 0;
 
 	memset( shadercache_hash, 0, sizeof( shadercache_hash ) );
+#ifdef __EMSCRIPTEN__
+	Shader_FreeScriptList();
+#endif
 }
 
 static void Shader_Readpass( shader_t *shader, const char **ptr )

@@ -24,6 +24,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <arpa/inet.h>
 #endif
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 /*
 
 packet header
@@ -660,6 +664,13 @@ void Netchan_Init( void )
 {
 	// pick a game port value that should be nice and random
 	game_port = Sys_Milliseconds() & 0xffff;
+#ifdef __EMSCRIPTEN__
+	// in the browser the clock starts at page load, so that is always 0. Every web client
+	// reaches the server from the same address (the WebSocket bridge), and servers tell
+	// clients on one address apart by this value: with all of them on 0, a second viewer's
+	// packets land on the first viewer's connection and are dropped as out of sequence
+	game_port = (int)( emscripten_random() * 65536.0f ) & 0xffff;
+#endif
 
 	showpackets = Cvar_Get( "showpackets", "0", 0 );
 	showdrop = Cvar_Get( "showdrop", "0", 0 );

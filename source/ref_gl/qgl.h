@@ -62,7 +62,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define GL_GLEXT_LEGACY
 #define GLX_GLXEXT_LEGACY
 
-#if !defined (__MACOSX__)
+#if defined (__EMSCRIPTEN__)
+// WebGL2 == OpenGL ES 3.0; this also defines GL_ES_VERSION_2_0, selecting the engine's GLES paths
+#include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
+#elif !defined (__MACOSX__)
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -486,7 +490,8 @@ typedef unsigned short GLhalfARB;
 #ifdef GL_HALF_FLOAT
 #undef GL_HALF_FLOAT
 #endif
-#ifdef GL_ES_VERSION_2_0
+#if defined( GL_ES_VERSION_2_0 ) && !defined( GL_ES_VERSION_3_0 )
+// GLES 2.0 only has the OES_vertex_half_float enum; ES 3.0 / WebGL2 use the core value
 #define GL_HALF_FLOAT										0x8D61
 #else
 #define GL_HALF_FLOAT										0x140B

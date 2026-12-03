@@ -19,5 +19,10 @@ else ()
 endif()
 
 add_library(ftlib SHARED ${FTLIB_SOURCES} ${FTLIB_HEADERS})
-target_link_libraries(ftlib PRIVATE Freetype::Freetype ${FTLIB_PLATFORM_LIBRARIES} zlib)
+if (EMSCRIPTEN)
+	# one fewer side module to dlopen: link zlib in statically
+	target_link_libraries(ftlib PRIVATE Freetype::Freetype zlibstatic)
+else()
+	target_link_libraries(ftlib PRIVATE Freetype::Freetype ${FTLIB_PLATFORM_LIBRARIES} zlib)
+endif()
 qf_set_output_dir(ftlib libs)

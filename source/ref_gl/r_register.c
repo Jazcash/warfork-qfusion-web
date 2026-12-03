@@ -565,10 +565,47 @@ static void __R_GlCallback( GLenum source, GLenum type, GLuint id, GLenum severi
 /*
 * R_RegisterGLExtensions
 */
+/*
+* R_ParseGLVersion
+*
+* "4.6.0 NVIDIA ...", but also "OpenGL ES 3.0 (WebGL 2.0 ...)" and
+* "OpenGL ES GLSL ES 3.00 (...)": skip any leading text before the number.
+*/
+static void R_ParseGLVersion( const char *str, int *major, int *minor )
+{
+	*major = *minor = 0;
+	if( !str )
+		return;
+	while( *str && ( *str < '0' || *str > '9' ) )
+		str++;
+	sscanf( str, "%d.%d", major, minor );
+}
+
 static bool R_RegisterGLExtensions( void )
 {
 	memset( &glConfig.ext, 0, sizeof( glextinfo_t ) );
 
+#ifdef GL_ES_VERSION_2_0
+	// OpenGL ES 3.0 / WebGL2: everything the renderer needs is core and was already
+	// loaded by QGL_Init, so only record what is available.
+	glConfig.ext.GLSL_core = 1;
+	glConfig.ext.GLSL130 = 1;
+	glConfig.ext.draw_range_elements = 1;
+	glConfig.ext.texture_compression = 1;
+	glConfig.ext.framebuffer_blit = qglBlitFramebuffer != NULL;
+	glConfig.ext.draw_instanced = qglDrawArraysInstanced != NULL && qglDrawElementsInstanced != NULL;
+	glConfig.ext.instanced_arrays = qglVertexAttribDivisor != NULL;
+	// WebGL has no program binaries
+	glConfig.ext.get_program_binary = 0;
+	if( qglTexImage3D && qglTexSubImage3D ) {
+		qglTexImage3DOES = qglTexImage3D;
+		qglTexSubImage3DOES = qglTexSubImage3D;
+		glConfig.ext.texture3D = 1;
+		glConfig.ext.texture_array = 1;
+	} else if( R_TryLoadGLProcAddress( gl_ext_texture_3D_OES_funcs ) ) {
+		glConfig.ext.texture3D = 1;
+	}
+#else
 	if( !R_TryLoadGLProcAddress( gl_ext_vertex_buffer_object_ARB_funcs ) ) {
 		R_RegisterFatalExt( "gl_ext_vertex_buffer_object_ARB_funcs " );
 	}
@@ -630,6 +667,7 @@ static bool R_RegisterGLExtensions( void )
 		glConfig.ext.texture3D = 1;
 		glConfig.ext.texture_array = 1;
 	}
+#endif // GL_ES_VERSION_2_0
 
 	glConfig.ext.texture_filter_anisotropic = 1;
 	// enum-only extensions: querying their GL_* enums without driver support
@@ -668,7 +706,7 @@ static bool R_RegisterGLExtensions( void )
 		char tmp[128];
 		int versionMajor = 0;
 		int versionMinor = 0;
-		sscanf( glConfig.versionString, "%d.%d", &versionMajor, &versionMinor );
+		R_ParseGLVersion( glConfig.versionString, &versionMajor, &versionMinor );
 		glConfig.version = versionMajor * 100 + versionMinor * 10;
 
 		glConfig.ext.depth24 = true;
@@ -684,6 +722,7 @@ static bool R_RegisterGLExtensions( void )
 		ri.Cvar_Get( "gl_max_texture_size", "0", CVAR_READONLY );
 		ri.Cvar_ForceSet( "gl_max_texture_size", va_r( tmp, sizeof( tmp ), "%i", glConfig.maxTextureSize ) );
 
+#ifndef GL_ES_VERSION_2_0
 		/* GL_ARB_GLSL_core (meta extension) */
 		if( !glConfig.ext.GLSL_core ) {
 			qglDeleteProgram = qglDeleteObjectARB;
@@ -699,6 +738,7 @@ static bool R_RegisterGLExtensions( void )
 			qglGetShaderInfoLog = qglGetInfoLogARB;
 			qglGetAttachedShaders = qglGetAttachedObjectsARB;
 		}
+#endif
 
 		/* GL_ARB_texture_cube_map */
 		glConfig.maxTextureCubemapSize = 0;
@@ -735,7 +775,7 @@ static bool R_RegisterGLExtensions( void )
 			glConfig.stencilBits = 0;
 
 		versionMajor = versionMinor = 0;
-		sscanf( glConfig.shadingLanguageVersionString, "%d.%d", &versionMajor, &versionMinor );
+		R_ParseGLVersion( glConfig.shadingLanguageVersionString, &versionMajor, &versionMinor );
 		glConfig.shadingLanguageVersion = versionMajor * 100 + versionMinor;
 		if( !glConfig.ext.GLSL130 ) {
 			glConfig.shadingLanguageVersion = 120;
@@ -1217,6 +1257,10 @@ static rserr_t R_PostInit( void )
 	glConfig.versionHash = R_GLVersionHash( glConfig.vendorString, glConfig.rendererString,
 		glConfig.versionString );
 	glConfig.multithreading = r_multithreading->integer != 0 && !strstr( glConfig.vendorString, "nouveau" );
+#ifdef __EMSCRIPTEN__
+	// no threads (or shared GL contexts) in the browser build
+	glConfig.multithreading = false;
+#endif
 
 	memset( &rsh, 0, sizeof( rsh ) );
 	memset( &rf, 0, sizeof( rf ) );
@@ -1357,6 +1401,11 @@ void R_BeginRegistration( void )
 		rsh.registrationSequence = 1; 
 	}
 	rsh.registrationOpen = true;
+
+#ifdef __EMSCRIPTEN__
+	// game data mounted since the last registration can bring shader scripts (a map's own)
+	R_RescanShaderScripts();
+#endif
 
 	R_InitVolatileAssets();
 

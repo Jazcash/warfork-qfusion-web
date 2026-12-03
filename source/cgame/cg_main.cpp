@@ -927,7 +927,7 @@ void CG_ValidateItemDef( int tag, char *name )
 		CG_Error( "Client/Server itemlist missmatch (Game and Cgame version/mod differs). Item '%s' not found\n", name );
 
 	if( item->tag != tag )
-		CG_Error( "Client/Server itemlist missmatch (Game and Cgame version/mod differs).\n" );
+		CG_Error( "Client/Server itemlist missmatch (Game and Cgame version/mod differs). Item '%s' is tag %i here, %i on the server\n", name, item->tag, tag );
 }
 
 /*
@@ -1199,6 +1199,22 @@ void CG_Init( const char *serverName, unsigned int playerNum,
 
 	memset( &cg, 0, sizeof( cg_state_t ) );
 	memset( &cgs, 0, sizeof( cg_static_t ) );
+
+#ifdef __EMSCRIPTEN__
+	{
+		// Natively the cgame library is unloaded between connections, so these caches start out
+		// empty. In the browser it stays loaded (dlclose does nothing), and their entries were
+		// allocated from the memory pool freed at the last shutdown: start them over.
+		extern cgs_media_handle_t *sfx_headnode, *model_headnode, *shader_headnode;
+		extern pmodelinfo_t *cg_PModelInfos;
+		extern cgs_skeleton_t *skel_headnode;
+		extern bonepose_t *TBC;
+		sfx_headnode = model_headnode = shader_headnode = NULL;
+		cg_PModelInfos = NULL;
+		skel_headnode = NULL;
+		TBC = NULL;
+	}
+#endif
 
 	memset( cg_entities, 0, sizeof( cg_entities ) );
 #ifdef PURE_CHEAT

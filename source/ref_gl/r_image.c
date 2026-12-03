@@ -847,6 +847,13 @@ static void R_TextureFormat( int flags, int samples, int *comp, int *format, int
 					*comp = GL_DEPTH_COMPONENT16_NONLINEAR_NV;
 			}
 		}
+#ifdef GL_ES_VERSION_3_0
+		// ES3 (WebGL2) only takes sized internal formats for depth textures
+		if( *comp == GL_DEPTH_STENCIL )
+			*comp = GL_DEPTH24_STENCIL8;
+		else if( *comp == GL_DEPTH_COMPONENT )
+			*comp = *type == GL_UNSIGNED_INT ? GL_DEPTH_COMPONENT24 : GL_DEPTH_COMPONENT16;
+#endif
 	}
 	else if( flags & IT_FRAMEBUFFER )
 	{

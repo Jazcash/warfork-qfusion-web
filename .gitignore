@@ -45,3 +45,6 @@ third-party/steamworks/sdk
 
 # Ignore Visual Studio database files
 .vs
+
+# browser build (web/build.sh, web/stage.sh)
+/build-web/

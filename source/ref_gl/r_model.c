@@ -1315,6 +1315,12 @@ static void R_FinishMapConfig( const model_t *mod )
 */
 void R_RegisterWorldModel( const char *model, const dvis_t *pvsData )
 {
+#ifdef __EMSCRIPTEN__
+	// the map's .pk3 may have been mounted since the registration began (demo playback loads
+	// the map without starting a new one), and its shader scripts must be in before the map
+	R_RescanShaderScripts();
+#endif
+
 	r_prevworldmodel = rsh.worldModel;
 	rsh.worldModel = NULL;
 	rsh.worldBrushModel = NULL;

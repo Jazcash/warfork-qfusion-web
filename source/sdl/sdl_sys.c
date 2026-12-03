@@ -5,6 +5,10 @@
 #include "../win32/resource.h"
 #endif
 
+#if defined( __EMSCRIPTEN__ )
+#include <emscripten.h>
+#endif
+
 #if defined( __APPLE__ )
 #include <CoreFoundation/CoreFoundation.h>
 #include <sys/param.h>
@@ -28,7 +32,13 @@ void Sys_Error( const char *format, ... )
 	Q_vsnprintfz( msg, sizeof( msg ), format, argptr );
 	va_end( argptr );
 
+#if defined( __EMSCRIPTEN__ )
+	fprintf( stderr, "Sys_Error: %s\n", msg );
+	// abort() rather than exit() so the browser console shows the call stack
+	abort();
+#else
 	SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, APPLICATION, msg, NULL );
+#endif
 
 	exit( 1 );
 }
@@ -100,6 +110,70 @@ void Sys_ConsoleOutput( char *string )
 
 /*****************************************************************************/
 
+#if defined( __EMSCRIPTEN__ )
+static unsigned int em_oldtime;
+
+// one engine frame per browser animation frame
+static void Sys_EmscriptenFrame( void )
+{
+	unsigned int newtime = Sys_Milliseconds();
+	unsigned int time = newtime - em_oldtime;
+
+	if( time == 0 )
+		return;
+	em_oldtime = newtime;
+
+	Qcommon_Frame( time );
+}
+
+// JS entry point: queue a console command, e.g. Module.ccall('WF_Exec', null, ['string'], ['demo foo'])
+EMSCRIPTEN_KEEPALIVE void WF_Exec( const char *text )
+{
+	if( !text || !*text )
+		return;
+	Cbuf_AddText( text );
+	Cbuf_AddText( "\n" );
+}
+
+// JS entry point: demo playback state as JSON, polled by the page's demo controls.
+// time is milliseconds since the start of the demo, duration is whole seconds (0 if unknown).
+EMSCRIPTEN_KEEPALIVE const char *WF_GetDemoState( void )
+{
+	static char buf[256];
+	int duration = 0;
+	size_t i = 0, size = cls.demo.meta_data_realsize;
+	const char *meta = cls.demo.meta_data;
+
+	// the meta data is a list of key\0value\0 pairs
+	while( cls.demo.playing && i < size ) {
+		const char *key = meta + i, *value;
+		i += strnlen( key, size - i ) + 1;
+		if( i >= size )
+			break;
+		value = meta + i;
+		i += strnlen( value, size - i ) + 1;
+		if( !strcmp( key, "duration" ) )
+			duration = atoi( value );
+	}
+
+	Q_snprintfz( buf, sizeof( buf ), "{\"playing\":%s,\"paused\":%s,\"time\":%u,\"duration\":%i}",
+		cls.demo.playing ? "true" : "false", cls.demo.paused ? "true" : "false",
+		cls.demo.playing ? cls.gametime : 0, duration );
+	return buf;
+}
+
+// JS entry point for testing: run engine frames synchronously (works in throttled background tabs)
+EMSCRIPTEN_KEEPALIVE void WF_RunFrames( int count, int msec )
+{
+	int i;
+
+	for( i = 0; i < count; i++ ) {
+		em_oldtime += msec;
+		Qcommon_Frame( msec );
+	}
+}
+#endif
+
 int main( int argc, char **argv )
 {
 	unsigned int oldtime, newtime, time;
@@ -119,6 +193,13 @@ int main( int argc, char **argv )
 	SDL_Init( SDL_INIT_VIDEO );
 	
 	Qcommon_Init( argc, argv );
+
+#if defined( __EMSCRIPTEN__ )
+	em_oldtime = Sys_Milliseconds();
+	// Never returns. By default the browser drives frames through requestAnimationFrame
+	// (paused while the tab is hidden); the page may set Module.wfLoopFps to use a timer instead.
+	emscripten_set_main_loop( Sys_EmscriptenFrame, EM_ASM_INT( { return Module['wfLoopFps'] | 0; } ), true );
+#endif
 
 	oldtime = Sys_Milliseconds();
 	while( true ) {
