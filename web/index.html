@@ -337,9 +337,16 @@
   document.querySelectorAll('.bar button, .bar select, .bar input[type=range]').forEach((el) =>
     el.addEventListener('pointerup', () => el.blur()));
 
+  // Keys and clicks on the page's own bars (the console box, the demo bar) stay there, once their own
+  // handlers have run: SDL listens on the window and document, where it cancelled keypress (so nothing
+  // could be typed in the console box) and asked for pointer lock on any click.
+  document.querySelectorAll('.bar').forEach((bar) => {
+    for (const ev of ['keydown', 'keypress', 'keyup', 'mousedown', 'mouseup', 'click'])
+      bar.addEventListener(ev, (e) => e.stopPropagation());
+  });
+
   // console command box -> engine
   $('cmd').addEventListener('keydown', (e) => {
-    e.stopPropagation(); // keep keystrokes away from SDL
     if (e.key === 'Enter' && e.target.value.trim()) {
       appendLog(']' + e.target.value);
       wfExec(e.target.value);
