@@ -39,12 +39,12 @@
   body.embed .bar, body.embed #log { display: none !important; }
   body.embed #stage { background: #000; }
   body.embed #embedstatus { display: block; }
-  /* focused (clicked): the mouse wheel switches players; a hint says so for a few seconds */
+  /* focused (clicked): the mouse wheel switches players, or free cam: a hint says how */
   #embedhint { display: none; position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); z-index: 1;
                padding: 4px 10px; border-radius: 4px; background: rgba(0,0,0,.6); color: #ddd; font-size: 13px;
                pointer-events: none; white-space: nowrap; transition: opacity .6s; }
   body.embed #embedhint { display: block; opacity: 0; }
-  body.embed.focused #embedhint.show { opacity: 1; }
+  body.embed #embedhint.show { opacity: 1; }
   body.embed #embedstatus[hidden] { display: none; }
 </style>
 </head>
@@ -54,7 +54,7 @@
     <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
     <button id="unmute">🔇 Click to enable sound</button>
     <div id="download" hidden><span></span><progress></progress></div>
-    <div id="embedhint">Mouse wheel: switch player · click outside the game to go back to auto</div>
+    <div id="embedhint"></div>
     <div id="embedstatus"><div class="msg">Loading…</div><div class="bar-wrap" hidden><div class="bar-fill"></div></div><div class="detail" hidden></div></div>
   </div>
   <div class="bar" id="demobar" hidden>
@@ -145,6 +145,7 @@
   // The page around the iframe steers it with messages (same origin only):
   //   { type: 'follow', num }    show player <num>'s view, first person (cgame "chaseplayer"),
   //                              unless the visitor clicked the view and is picking players themselves
+  //   { type: 'freecam', on }    fly around freely (cgame "freecam"), or back to players' views
   //   { type: 'volume', value }  0-1 (s_volume)
   //   { type: 'resumeAudio' }    the visitor clicked or pressed a key on the page, so sound may start
   // Commands wait until the engine is up; only the latest of each kind is kept.
@@ -158,41 +159,79 @@
     window.addEventListener('message', (e) => {
       if (e.origin !== location.origin || !e.data) return;
       const d = e.data;
-      if (d.type === 'follow' && Number.isInteger(d.num) && d.num >= 0) { if (!focused) embedCmd('follow', 'chaseplayer ' + d.num); }
+      if (d.type === 'follow' && Number.isInteger(d.num) && d.num >= 0) { if (!focused && !freecam) embedCmd('follow', 'chaseplayer ' + d.num); }
+      else if (d.type === 'freecam') {
+        setFreecam(d.on === true);
+        // the page repeats this every couple of seconds: again in case the game wasn't loaded the first time
+        if (freecam) embedCmd('freecam', 'freecam on');
+      }
       else if (d.type === 'volume' && typeof d.value === 'number') embedCmd('volume', 's_volume ' + Math.min(1, Math.max(0, d.value)).toFixed(2));
       else if (d.type === 'resumeAudio') resumeAudio();
     });
   }
   // ...and is told about the view (to the page, same origin):
   //   { type: 'wf-live', live }      whether the game is on screen
-  //   { type: 'wf-pov', num }        whose view is on screen (playerNum, -1 for none), from cgame
+  //   { type: 'wf-pov', num }        whose view is on screen (playerNum, -1 for none or free cam), from cgame
   //   { type: 'wf-focus', focused }  the visitor clicked the view (focused) or left it
+  //   { type: 'wf-freecam', on }     free cam turned on or off
   //
-  // Embedded, the view is for watching: the engine gets no mouse buttons or keys (attack and jump
-  // would switch camera modes, and the console would open), and never captures the pointer. A
-  // click gives the view focus, and while it has it the mouse wheel steps through the players
-  // (weapnext/weapprev, cgame) and the page's "follow" is ignored. Clicking anywhere outside it
-  // hands the view back to the page. Unfocused, the wheel scrolls the page as usual.
-  let focused = false, hintTimer = 0;
+  // Embedded, the view is for watching: the engine gets no mouse buttons, and no keys outside free
+  // cam (attack and jump would switch camera modes, and the console would open), and only captures
+  // the pointer in free cam. A click gives the view focus, and while it has it the mouse wheel steps
+  // through the players (weapnext/weapprev, cgame) and the page's "follow" is ignored. Clicking
+  // anywhere outside it hands the view back to the page. Unfocused, the wheel scrolls the page.
+  // Free cam (the page's button) flies around with WASD, Space/C for up and down and Shift for
+  // speed; a click in the view captures the mouse to look around (Esc lets it go).
+  let focused = false, freecam = false, hintTimer = 0;
   const tellPage = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
+  const FREECAM_BINDS = ['w +forward', 's +back', 'a +moveleft', 'd +moveright', 'UPARROW +forward', 'DOWNARROW +back',
+    'LEFTARROW +moveleft', 'RIGHTARROW +moveright', 'SPACE +moveup', 'c +movedown', 'LCTRL +movedown', 'LSHIFT +special'];
+  function applyBinds() {
+    embedCmd('binds', 'unbindall' + (freecam ? FREECAM_BINDS.map((b) => '; bind ' + b).join('')
+      : focused ? '; bind MWHEELUP weapnext; bind MWHEELDOWN weapprev' : ''));
+  }
+  function showHint(text, ms) {
+    const hint = $('embedhint');
+    hint.textContent = text;
+    hint.classList.add('show');
+    clearTimeout(hintTimer);
+    if (ms) hintTimer = setTimeout(() => hint.classList.remove('show'), ms);
+  }
+  function hideHint() { clearTimeout(hintTimer); $('embedhint').classList.remove('show'); }
   function setFocused(f) {
     if (f === focused) return;
     focused = f;
-    document.body.classList.toggle('focused', f);
-    embedCmd('binds', f ? 'bind MWHEELUP weapnext; bind MWHEELDOWN weapprev' : 'unbindall');
+    applyBinds();
     if (!f) pendingCmds.delete('follow');
-    const hint = $('embedhint');
-    hint.classList.toggle('show', f);
-    clearTimeout(hintTimer);
-    if (f) hintTimer = setTimeout(() => hint.classList.remove('show'), 4000);
+    if (!freecam) f ? showHint('Mouse wheel: switch player · click outside the game to go back to auto', 4000) : hideHint();
     tellPage({ type: 'wf-focus', focused: f });
   }
+  function setFreecam(on) {
+    if (on === freecam) return;
+    freecam = on;
+    applyBinds();
+    embedCmd('freecam', 'freecam ' + (on ? 'on' : 'off'));
+    if (on) { pendingCmds.delete('follow'); showHint('Free cam: click to look around · WASD to move · Space/C up and down · Shift: faster'); }
+    else { if (document.pointerLockElement) document.exitPointerLock(); hideHint(); }
+    tellPage({ type: 'wf-freecam', on });
+  }
   if (embed) {
-    $('canvas').requestPointerLock = () => {};
+    const canvas = $('canvas'), lock = canvas.requestPointerLock.bind(canvas);
+    canvas.requestPointerLock = (...a) => (freecam ? lock(...a) : undefined);
+    document.addEventListener('pointerlockchange', () => {
+      if (!freecam) return;
+      if (document.pointerLockElement) showHint('WASD to move · Space/C up and down · Shift: faster · Esc frees the mouse', 4000);
+      else showHint('Free cam: click to look around · WASD to move · Space/C up and down · Shift: faster');
+    });
     const block = (e) => e.stopImmediatePropagation();
-    for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick', 'keydown', 'keyup', 'keypress'])
-      window.addEventListener(ev, block, true);
-    window.addEventListener('pointerdown', () => setFocused(true), true);
+    for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick']) window.addEventListener(ev, block, true);
+    // keys only in free cam, never the console's or Esc. Releases always get through, so no key stays held.
+    window.addEventListener('keydown', (e) => { if (!freecam || e.code === 'Backquote' || e.key === 'Escape') block(e); }, true);
+    window.addEventListener('keypress', (e) => { if (!freecam || e.code === 'Backquote') block(e); }, true);
+    window.addEventListener('pointerdown', () => {
+      setFocused(true);
+      if (freecam && !document.pointerLockElement) lock()?.catch?.(() => {});
+    }, true);
     window.addEventListener('blur', () => setFocused(false));
     // focused, the page around must not scroll as well (window wheel listeners are passive unless told)
     window.addEventListener('wheel', (e) => { if (focused) e.preventDefault(); else block(e); }, { capture: true, passive: false });

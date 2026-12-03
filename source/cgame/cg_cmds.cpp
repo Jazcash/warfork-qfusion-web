@@ -1423,12 +1423,31 @@ static void CG_Cmd_ChasePlayer_f( void )
 		}
 	}
 }
+
+/*
+* CG_Cmd_FreeCam_f
+*
+* "freecam [on|off]" (toggles without an argument): when watching a WarforkTV relay, fly around
+* freely instead of showing a player's view (the demo free fly camera, cg_democams.cpp). The
+* browser viewer's page turns it on and off with its "Free cam" button.
+*/
+static void CG_Cmd_FreeCam_f( void )
+{
+	bool free = !CG_DemoCam_IsFree();
+
+	if( cgs.demoPlaying )
+		return;
+	if( trap_Cmd_Argc() > 1 )
+		free = !Q_stricmp( trap_Cmd_Argv( 1 ), "on" );
+	CG_DemoCam_SetFree( free );
+}
 #endif
 
 static const cgcmd_t cgcmds[] =
 {
 #ifdef __EMSCRIPTEN__
 	{ "chaseplayer", CG_Cmd_ChasePlayer_f, true },
+	{ "freecam", CG_Cmd_FreeCam_f, true },
 #endif
 	{ "score", CG_ToggleScores_f, true },
 	{ "+scores", CG_ScoresOn_f, true },

@@ -295,16 +295,24 @@ static void CL_SendConnectPacket( void )
 	cvar_t *cl_protocol = Cvar_Get( "cl_protocol", STR_TOSTR( APP_PROTOCOL_VERSION ), CVAR_ARCHIVE );
 #endif
 	int protocol = cl_protocol->integer == APP_PROTOCOL_VERSION_LEGACY ? APP_PROTOCOL_VERSION_LEGACY : APP_PROTOCOL_VERSION;
+	// the connection type: bit 1 asks for a WarforkTV connection. The browser client is a viewer, so it
+	// connects that way (cl_tvconnect 0 turns it off): a WarforkTV relay then sends it every player's view
+	// (multiview, asked for in web/autoexec.cfg) for the page to pick from, and a game server makes it a spectator
+#ifdef __EMSCRIPTEN__
+	const int connectType = Cvar_Get( "cl_tvconnect", "1", 0 )->integer ? 1 : 0;
+#else
+	const int connectType = 0;
+#endif
 
 	userinfo_modified = false;
 
 	Com_DPrintf("CL_MM_Initialized: %d, cls.mm_ticket: %u\n", CL_MM_Initialized(), cls.mm_ticket );
 	if( CL_MM_Initialized() && cls.mm_ticket != 0 )
 		Netchan_OutOfBandPrint( cls.socket, &cls.serveraddress, "connect %i %i %i \"%s\" %i %u\n",
-				protocol, Netchan_GamePort(), cls.challenge, Cvar_Userinfo(), 0, cls.mm_ticket );
+				protocol, Netchan_GamePort(), cls.challenge, Cvar_Userinfo(), connectType, cls.mm_ticket );
 	else
 		Netchan_OutOfBandPrint( cls.socket, &cls.serveraddress, "connect %i %i %i \"%s\" %i\n",
-				protocol, Netchan_GamePort(), cls.challenge, Cvar_Userinfo(), 0 );
+				protocol, Netchan_GamePort(), cls.challenge, Cvar_Userinfo(), connectType );
 }
 
 /*

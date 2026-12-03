@@ -1197,11 +1197,11 @@ void CG_RenderView( float frameTime, float realFrameTime, int realTime, unsigned
 	CG_ResetTemporaryBoneposesCache(); // clear for next frame
 
 #ifdef __EMSCRIPTEN__
-	// tell the browser page whose view is on screen when it changes (playerNum, -1 for none): the
-	// page around an embedded viewer marks them on its scoreboard (web/index.html Module.wfPov)
+	// tell the browser page whose view is on screen when it changes (playerNum, -1 for none, also in
+	// free cam): the page around an embedded viewer marks them on its scoreboard (web/index.html Module.wfPov)
 	{
 		static int reportedPov = -2;
-		const int pov = cg.frame.valid && cg.frame.multipov ? (int)cg.multiviewPlayerNum : -1;
+		const int pov = cg.frame.valid && cg.frame.multipov && !CG_DemoCam_IsFree() ? (int)cg.multiviewPlayerNum : -1;
 		if( pov != reportedPov )
 		{
 			reportedPov = pov;

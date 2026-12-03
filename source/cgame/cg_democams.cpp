@@ -970,7 +970,11 @@ int CG_DemoCam_FreeFly( void )
 	usercmd_t cmd;
 	const float SPEED = 500;
 
-	if( cgs.demoPlaying && CamIsFree )
+	if( ( cgs.demoPlaying
+#ifdef __EMSCRIPTEN__
+		|| cg.frame.multipov
+#endif
+		) && CamIsFree )
 	{
 		vec3_t wishvel, wishdir, forward, right, up, moveangles;
 		float fmove, smove, upmove, wishspeed, maxspeed;
@@ -1275,7 +1279,23 @@ static int CG_Democam_CalcView( void )
 bool CG_DemoCam_Update( void )
 {
 	if( !cgs.demoPlaying )
+	{
+#ifdef __EMSCRIPTEN__
+		// watching a WarforkTV relay in the browser: the same free fly camera ("freecam" command).
+		// Until it is turned on, it keeps to the view on screen, so it starts from there.
+		if( cg.frame.multipov )
+		{
+			cam_3dPerson = false;
+			cam_viewtype = VIEWDEF_PLAYERVIEW;
+			cam_POVent = cg.frame.playerState.POVnum;
+			if( CamIsFree )
+				cam_viewtype = CG_DemoCam_FreeFly();
+			CG_Democam_SetCameraPositionFromView();
+			return CamIsFree;
+		}
+#endif
 		return false;
+	}
 
 	if( !demo_initial_timestamp && cg.frame.valid )
 		demo_initial_timestamp = cg.time;
@@ -1311,6 +1331,19 @@ bool CG_DemoCam_IsFree( void )
 {
 	return CamIsFree;
 }
+
+#ifdef __EMSCRIPTEN__
+/*
+* CG_DemoCam_SetFree
+*
+* The browser viewer's "freecam on|off" (cg_cmds.cpp) when watching a WarforkTV relay.
+*/
+void CG_DemoCam_SetFree( bool free )
+{
+	CamIsFree = free;
+	VectorClear( cam_velocity );
+}
+#endif
 
 /*
 * CG_DemoFreeFly_Cmd_f

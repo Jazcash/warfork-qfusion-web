@@ -18,6 +18,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 bool CG_DemoCam_IsFree( void );
+#ifdef __EMSCRIPTEN__
+void CG_DemoCam_SetFree( bool free );
+#endif
 bool CG_DemoCam( void ); // Called each frame
 bool CG_DemoCam_Update( void );
 void CG_DrawDemocam2D( void );
