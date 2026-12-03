@@ -46,6 +46,8 @@
   body.embed #embedhint { display: block; opacity: 0; }
   /* the engine hides the cursor over the view (SDL): keep it, until a click captures the mouse */
   body.embed #canvas { cursor: default !important; }
+  /* the render size is fixed at 16:9 (see below): bars rather than stretching in an odd-shaped frame */
+  body.embed #canvas { object-fit: contain; }
   body.embed #embedhint.show { opacity: 1; }
   body.embed #embedstatus[hidden] { display: none; }
 </style>
@@ -241,7 +243,27 @@
   }
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.round(stage.clientWidth * dpr), h = Math.round(stage.clientHeight * dpr);
+  const mobile = navigator.userAgentData?.mobile || matchMedia('(hover: none) and (pointer: coarse)').matches;
+  // The render size is fixed once the engine starts (a mode change would recreate the GL context and
+  // reload every texture). Embedded, the page shows the view at 16:9 (also in fullscreen on a 16:9
+  // screen), so render the largest 16:9 that fits the screen, not the frame's size at load, which could
+  // be small (devtools open). The engine clamps width and height separately to the screen's size in CSS
+  // pixels (SDL's only display mode), which would change the shape, so it has to fit. Standalone, it's
+  // the window's size at load.
+  const fit169 = (maxW, maxH) => {
+    let fw = maxW, fh = Math.round(fw * 9 / 16);
+    if (fh > maxH) { fh = maxH; fw = Math.round(fh * 16 / 9); }
+    return [fw, fh];
+  };
+  const [w, h] = embed
+    ? fit169(Math.min(screen.width, mobile ? 1280 : 2560), screen.height)
+    : [Math.round(stage.clientWidth * dpr), Math.round(stage.clientHeight * dpr)];
+
+  // Create the WebGL context ourselves, before the engine does (it then gets this one), with
+  // preserveDrawingBuffer: the engine skips drawing on some screen refreshes (frame cap, cl_maxfps),
+  // and without it a Linux/Wayland browser on AMD (KDE, Firefox and Chrome alike; a viewer found this
+  // 2026-12-03) showed the cleared buffer on those refreshes: the view went black while the page sat still.
+  $('canvas').getContext('webgl2', { preserveDrawingBuffer: true });
   const extra = (params.get('args') || '').split(' ').filter(Boolean);
   // ?demo=name starts that demo once the engine is up
   if (params.get('demo')) extra.push('+demo', params.get('demo'));
@@ -261,8 +283,7 @@
     // ?fps=60 drives frames from a timer instead of requestAnimationFrame (useful in background tabs)
     wfLoopFps: parseInt(params.get('fps') || '0', 10),
     // frame cap (Jazcash, 2026-12-03): 120, or 60 on phones and tablets; ?maxfps=N overrides, 0 for none
-    wfMaxFps: params.has('maxfps') ? parseInt(params.get('maxfps'), 10) || 0
-      : navigator.userAgentData?.mobile || matchMedia('(hover: none) and (pointer: coarse)').matches ? 60 : 120,
+    wfMaxFps: params.has('maxfps') ? parseInt(params.get('maxfps'), 10) || 0 : mobile ? 60 : 120,
     arguments: ['+set', 'vid_fullscreen', '0', '+set', 'vid_width', String(w), '+set', 'vid_height', String(h),
                 '+set', 'vid_borderless', '0', ...extra],
     // the renderer reports every optional material layer it looks for and doesn't find; keep
