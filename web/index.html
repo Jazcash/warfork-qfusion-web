@@ -44,6 +44,8 @@
                padding: 4px 10px; border-radius: 4px; background: rgba(0,0,0,.6); color: #ddd; font-size: 13px;
                pointer-events: none; white-space: nowrap; transition: opacity .6s; }
   body.embed #embedhint { display: block; opacity: 0; }
+  /* the engine hides the cursor over the view (SDL): keep it, until a click captures the mouse */
+  body.embed #canvas { cursor: default !important; }
   body.embed #embedhint.show { opacity: 1; }
   body.embed #embedstatus[hidden] { display: none; }
 </style>
@@ -176,12 +178,13 @@
   //   { type: 'wf-freecam', on }     free cam turned on or off
   //
   // Embedded, the view is for watching: the engine gets no mouse buttons, and no keys outside free
-  // cam (attack and jump would switch camera modes, and the console would open), and only captures
-  // the pointer in free cam. A click gives the view focus, and while it has it the mouse wheel steps
-  // through the players (weapnext/weapprev, cgame) and the page's "follow" is ignored. Clicking
-  // anywhere outside it hands the view back to the page. Unfocused, the wheel scrolls the page.
-  // Free cam (the page's button) flies around with WASD, Space/C for up and down and Shift for
-  // speed; a click in the view captures the mouse to look around (Esc lets it go).
+  // cam (attack and jump would switch camera modes, and the console would open). Hovering leaves the
+  // cursor alone; a click in the view captures the mouse and Esc lets it go (the engine's own
+  // requests to capture it are ignored). A click also gives the view focus, and while it has it the
+  // mouse wheel steps through the players (weapnext/weapprev, cgame) and the page's "follow" is
+  // ignored. Clicking anywhere outside it hands the view back to the page. Unfocused, the wheel
+  // scrolls the page. Free cam (the page's button) flies around with WASD, Space/C for up and down
+  // and Shift for speed, looking around with the captured mouse.
   let focused = false, freecam = false, hintTimer = 0;
   const tellPage = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
   const FREECAM_BINDS = ['w +forward', 's +back', 'a +moveleft', 'd +moveright', 'UPARROW +forward', 'DOWNARROW +back',
@@ -203,7 +206,7 @@
     focused = f;
     applyBinds();
     if (!f) pendingCmds.delete('follow');
-    if (!freecam) f ? showHint('Mouse wheel: switch player · click outside the game to go back to auto', 4000) : hideHint();
+    if (!freecam) f ? showHint('Mouse wheel: switch player · Esc frees the mouse · click outside the game to go back to auto', 5000) : hideHint();
     tellPage({ type: 'wf-focus', focused: f });
   }
   function setFreecam(on) {
@@ -217,7 +220,7 @@
   }
   if (embed) {
     const canvas = $('canvas'), lock = canvas.requestPointerLock.bind(canvas);
-    canvas.requestPointerLock = (...a) => (freecam ? lock(...a) : undefined);
+    canvas.requestPointerLock = () => {};
     document.addEventListener('pointerlockchange', () => {
       if (!freecam) return;
       if (document.pointerLockElement) showHint('WASD to move · Space/C up and down · Shift: faster · Esc frees the mouse', 4000);
@@ -230,7 +233,7 @@
     window.addEventListener('keypress', (e) => { if (!freecam || e.code === 'Backquote') block(e); }, true);
     window.addEventListener('pointerdown', () => {
       setFocused(true);
-      if (freecam && !document.pointerLockElement) lock()?.catch?.(() => {});
+      if (!document.pointerLockElement) lock()?.catch?.(() => {});
     }, true);
     window.addEventListener('blur', () => setFocused(false));
     // focused, the page around must not scroll as well (window wheel listeners are passive unless told)
