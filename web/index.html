@@ -260,6 +260,9 @@
     wfPov: (num) => tellPage({ type: 'wf-pov', num }),
     // ?fps=60 drives frames from a timer instead of requestAnimationFrame (useful in background tabs)
     wfLoopFps: parseInt(params.get('fps') || '0', 10),
+    // frame cap (Jazcash, 2026-12-03): 120, or 60 on phones and tablets; ?maxfps=N overrides, 0 for none
+    wfMaxFps: params.has('maxfps') ? parseInt(params.get('maxfps'), 10) || 0
+      : navigator.userAgentData?.mobile || matchMedia('(hover: none) and (pointer: coarse)').matches ? 60 : 120,
     arguments: ['+set', 'vid_fullscreen', '0', '+set', 'vid_width', String(w), '+set', 'vid_height', String(h),
                 '+set', 'vid_borderless', '0', ...extra],
     // the renderer reports every optional material layer it looks for and doesn't find; keep

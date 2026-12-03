@@ -112,10 +112,25 @@ void Sys_ConsoleOutput( char *string )
 
 #if defined( __EMSCRIPTEN__ )
 static unsigned int em_oldtime;
+static double em_nextFrame;
 
-// one engine frame per browser animation frame
+// one engine frame per browser animation frame, at most Module.wfMaxFps a second (set by the page;
+// 0 or unset for no cap)
 static void Sys_EmscriptenFrame( void )
 {
+	const int maxFps = EM_ASM_INT( { return Module['wfMaxFps'] | 0; } );
+	if( maxFps > 0 ) {
+		// Skip animation frames that come too early, carrying the leftover time over: with the engine's
+		// own cap (cl_maxfps) a 144 Hz screen capped at 120 would draw every other frame, 72 a second.
+		// The 1 ms of slack keeps a screen at exactly the cap from skipping frames on timer jitter.
+		const double now = emscripten_get_now(), interval = 1000.0 / maxFps;
+		if( now < em_nextFrame - 1.0 )
+			return;
+		em_nextFrame += interval;
+		if( em_nextFrame < now )
+			em_nextFrame = now; // after a stall, don't run frames back to back to catch up
+	}
+
 	unsigned int newtime = Sys_Milliseconds();
 	unsigned int time = newtime - em_oldtime;
 
