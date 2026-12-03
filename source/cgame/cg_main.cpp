@@ -1213,6 +1213,10 @@ void CG_Init( const char *serverName, unsigned int playerNum,
 		cg_PModelInfos = NULL;
 		skel_headnode = NULL;
 		TBC = NULL;
+		// weapon models and their fire sounds: an entry left "inuse" from the last map kept its
+		// old sound handles, which the sound system frees at the end of registration and then
+		// hands to other sounds (an EB shot played a player grunt)
+		memset( cg_pWeaponModelInfos, 0, sizeof( cg_pWeaponModelInfos ) );
 	}
 #endif
 
