@@ -263,7 +263,9 @@
   // preserveDrawingBuffer: the engine skips drawing on some screen refreshes (frame cap, cl_maxfps),
   // and without it a Linux/Wayland browser on AMD (KDE, Firefox and Chrome alike; a viewer found this
   // 2026-12-03) showed the cleared buffer on those refreshes: the view went black while the page sat still.
-  $('canvas').getContext('webgl2', { preserveDrawingBuffer: true });
+  // Not on phones and tablets: their tiled GPUs would reload the whole last frame from memory every
+  // frame (bandwidth, battery), and they don't use that desktop display path.
+  $('canvas').getContext('webgl2', { preserveDrawingBuffer: !mobile });
   const extra = (params.get('args') || '').split(' ').filter(Boolean);
   // ?demo=name starts that demo once the engine is up
   if (params.get('demo')) extra.push('+demo', params.get('demo'));
