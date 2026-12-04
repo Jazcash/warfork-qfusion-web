@@ -245,18 +245,23 @@
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const mobile = navigator.userAgentData?.mobile || matchMedia('(hover: none) and (pointer: coarse)').matches;
   // The render size is fixed once the engine starts (a mode change would recreate the GL context and
-  // reload every texture). Embedded, the page shows the view at 16:9 (also in fullscreen on a 16:9
-  // screen), so render the largest 16:9 that fits the screen, not the frame's size at load, which could
-  // be small (devtools open). The engine clamps width and height separately to the screen's size in CSS
-  // pixels (SDL's only display mode), which would change the shape, so it has to fit. Standalone, it's
-  // the window's size at load.
+  // reload every texture), so resizing, fullscreen and rotating don't change it. Embedded, the page shows
+  // the view at 16:9 (also in fullscreen, letterboxed), so render the largest 16:9 that fits the screen in
+  // device pixels, which is the fullscreen size, and let the canvas scale it down in the page, rather than
+  // the frame's size at load (small with devtools open, blurry once fullscreen). Phones and tablets go by
+  // the landscape size even when held upright: screen.width/height follow the orientation, and fullscreen
+  // is watched turned sideways (it was 390x219 on a phone held upright until 2026-12-04). Capped at 2560
+  // wide, 1280 on phones and tablets. The engine's clamp to SDL's one display mode (the screen in CSS
+  // pixels) is skipped in the browser build (cl_vid.c). Standalone, it's the window's size at load.
   const fit169 = (maxW, maxH) => {
     let fw = maxW, fh = Math.round(fw * 9 / 16);
     if (fh > maxH) { fh = maxH; fw = Math.round(fh * 16 / 9); }
     return [fw, fh];
   };
+  const screenW = (mobile ? Math.max(screen.width, screen.height) : screen.width) * dpr;
+  const screenH = (mobile ? Math.min(screen.width, screen.height) : screen.height) * dpr;
   const [w, h] = embed
-    ? fit169(Math.min(screen.width, mobile ? 1280 : 2560), screen.height)
+    ? fit169(Math.round(Math.min(screenW, mobile ? 1280 : 2560)), Math.round(screenH))
     : [Math.round(stage.clientWidth * dpr), Math.round(stage.clientHeight * dpr)];
 
   // Create the WebGL context ourselves, before the engine does (it then gets this one), with

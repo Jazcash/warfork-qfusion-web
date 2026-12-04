@@ -532,6 +532,10 @@ load_refresh:
 			Cvar_ForceSet( vid_height->name, num );
 		}
 
+#ifndef __EMSCRIPTEN__
+		// Not in the browser: SDL's only mode there is the screen in CSS pixels, but the page picks
+		// a render size in device pixels (and a phone's landscape size while it's held upright),
+		// which the canvas scales down to fit (web/index.html).
 		if( vid_width->integer > vid_modes[vid_num_modes - 1].width ) { // modes are sorted by width
 			Q_snprintfz( num, sizeof( num ), "%i", vid_modes[vid_num_modes - 1].width );
 			Cvar_ForceSet( vid_width->name, num );
@@ -548,6 +552,7 @@ load_refresh:
 				Cvar_ForceSet( vid_height->name, num );
 			}
 		}
+#endif
 
 		if( vid_fullscreen->integer ) {
 			// snap to the closest fullscreen resolution, width has priority over height
