@@ -150,6 +150,12 @@ EMSCRIPTEN_KEEPALIVE void WF_Exec( const char *text )
 	Cbuf_AddText( "\n" );
 }
 
+// JS entry point: 1 while the console is open, for the embedded page's key filter (web/index.html)
+EMSCRIPTEN_KEEPALIVE int WF_ConsoleOpen( void )
+{
+	return cls.key_dest == key_console ? 1 : 0;
+}
+
 // JS entry point: demo playback state as JSON, polled by the page's demo controls.
 // time is milliseconds since the start of the demo, duration is whole seconds (0 if unknown).
 EMSCRIPTEN_KEEPALIVE const char *WF_GetDemoState( void )

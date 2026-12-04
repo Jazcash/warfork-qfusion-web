@@ -180,7 +180,7 @@
   //   { type: 'wf-freecam', on }     free cam turned on or off
   //
   // Embedded, the view is for watching: the engine gets no mouse buttons, and no keys outside free
-  // cam (attack and jump would switch camera modes, and the console would open). Hovering leaves the
+  // cam and the console (attack and jump would switch camera modes; ` opens the console). Hovering leaves the
   // cursor alone; a click in the view captures the mouse and Esc lets it go (the engine's own
   // requests to capture it are ignored). A click also gives the view focus, and while it has it the
   // mouse wheel steps through the players (weapnext/weapprev, cgame) and the page's "follow" is
@@ -230,9 +230,14 @@
     });
     const block = (e) => e.stopImmediatePropagation();
     for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick']) window.addEventListener(ev, block, true);
-    // keys only in free cam, never the console's or Esc. Releases always get through, so no key stays held.
-    window.addEventListener('keydown', (e) => { if (!freecam || e.code === 'Backquote' || e.key === 'Escape') block(e); }, true);
-    window.addEventListener('keypress', (e) => { if (!freecam || e.code === 'Backquote') block(e); }, true);
+    // Keys: ` always (the console, Jazcash 2026-12-04), every key while the console is open (typing,
+    // Esc closes it), and otherwise only in free cam, never Esc. Releases always get through, so no key
+    // stays held. Outside the console and free cam there are no binds, so keys would do nothing anyway,
+    // but blocking them also keeps the engine's hard-wired keys (Esc's menu) out.
+    const consoleOpen = () => engineReady && Module.ccall('WF_ConsoleOpen', 'number', [], []) === 1;
+    const allowKey = (e) => e.code === 'Backquote' || consoleOpen() || (freecam && e.key !== 'Escape');
+    window.addEventListener('keydown', (e) => { if (!allowKey(e)) block(e); }, true);
+    window.addEventListener('keypress', (e) => { if (!allowKey(e)) block(e); }, true);
     window.addEventListener('pointerdown', () => {
       setFocused(true);
       if (!document.pointerLockElement) lock()?.catch?.(() => {});
