@@ -152,6 +152,7 @@
   //   { type: 'freecam', on }    fly around freely (cgame "freecam"), or back to players' views
   //   { type: 'volume', value }  0-1 (s_volume)
   //   { type: 'resumeAudio' }    the visitor clicked or pressed a key on the page, so sound may start
+  //   { type: 'fullscreen', on } the page put the view in fullscreen (or took it out): game hotkeys on
   // Commands wait until the engine is up; only the latest of each kind is kept.
   let engineReady = false;
   const pendingCmds = new Map();
@@ -171,6 +172,7 @@
       }
       else if (d.type === 'volume' && typeof d.value === 'number') embedCmd('volume', 's_volume ' + Math.min(1, Math.max(0, d.value)).toFixed(2));
       else if (d.type === 'resumeAudio') resumeAudio();
+      else if (d.type === 'fullscreen') setFullscreen(d.on === true);
     });
   }
   // ...and is told about the view (to the page, same origin):
@@ -187,13 +189,28 @@
   // ignored. Clicking anywhere outside it hands the view back to the page. Unfocused, the wheel
   // scrolls the page. Free cam (the page's button) flies around with WASD, Space/C for up and down
   // and Shift for speed, looking around with the captured mouse.
-  let focused = false, freecam = false, hintTimer = 0;
+  //
+  // In fullscreen (the page's button, Jazcash 2026-12-04) the usual game hotkeys work too: Tab holds the
+  // scoreboard, and Enter, T and Y open the chat line. Chat from here only reaches the other viewers on
+  // the relay (TV_Cmd_Say_f), never the game; T and Y are plain chat too, since a viewer has no team and
+  // the relay would print an unknown say_team literally. While the chat line is open every key goes to the
+  // engine (WF_ConsoleOpen covers it), so typing, Enter and Esc work as in the game.
+  let focused = false, freecam = false, fullscreen = false, hintTimer = 0;
+  const FULLSCREEN_BINDS = ['TAB +scores', 'ENTER messagemode', 'KP_ENTER messagemode', 't messagemode', 'y messagemode'];
+  const FULLSCREEN_KEYS = new Set(['Tab', 'Enter', 'NumpadEnter', 'KeyT', 'KeyY']);
   const tellPage = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
   const FREECAM_BINDS = ['w +forward', 's +back', 'a +moveleft', 'd +moveright', 'UPARROW +forward', 'DOWNARROW +back',
     'LEFTARROW +moveleft', 'RIGHTARROW +moveright', 'SPACE +moveup', 'c +movedown', 'LCTRL +movedown', 'LSHIFT +special'];
   function applyBinds() {
-    embedCmd('binds', 'unbindall' + (freecam ? FREECAM_BINDS.map((b) => '; bind ' + b).join('')
-      : focused ? '; bind MWHEELUP weapnext; bind MWHEELDOWN weapprev' : ''));
+    const binds = freecam ? [...FREECAM_BINDS] : focused ? ['MWHEELUP weapnext', 'MWHEELDOWN weapprev'] : [];
+    if (fullscreen) binds.push(...FULLSCREEN_BINDS);
+    embedCmd('binds', 'unbindall' + binds.map((b) => '; bind ' + b).join(''));
+  }
+  function setFullscreen(on) {
+    if (on === fullscreen) return;
+    fullscreen = on;
+    applyBinds();
+    if (on && !freecam) showHint('Tab: scoreboard · Enter: chat with the other viewers', 5000);
   }
   function showHint(text, ms) {
     const hint = $('embedhint');
@@ -230,13 +247,16 @@
     });
     const block = (e) => e.stopImmediatePropagation();
     for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick']) window.addEventListener(ev, block, true);
-    // Keys: ` always (the console, Jazcash 2026-12-04), every key while the console is open (typing,
-    // Esc closes it), and otherwise only in free cam, never Esc. Releases always get through, so no key
+    // Keys: ` always (the console, Jazcash 2026-12-04), every key while the console or chat line is open
+    // (typing, Esc closes it), the hotkeys above in fullscreen, and otherwise only in free cam, never Esc. Releases always get through, so no key
     // stays held. Outside the console and free cam there are no binds, so keys would do nothing anyway,
     // but blocking them also keeps the engine's hard-wired keys (Esc's menu) out.
     const consoleOpen = () => engineReady && Module.ccall('WF_ConsoleOpen', 'number', [], []) === 1;
-    const allowKey = (e) => e.code === 'Backquote' || consoleOpen() || (freecam && e.key !== 'Escape');
-    window.addEventListener('keydown', (e) => { if (!allowKey(e)) block(e); }, true);
+    const allowKey = (e) => e.code === 'Backquote' || consoleOpen() || (freecam && e.key !== 'Escape') || (fullscreen && FULLSCREEN_KEYS.has(e.code));
+    window.addEventListener('keydown', (e) => {
+      if (!allowKey(e)) return block(e);
+      if (e.code === 'Tab') e.preventDefault(); // the scoreboard, not the browser's focus moving on
+    }, true);
     window.addEventListener('keypress', (e) => { if (!allowKey(e)) block(e); }, true);
     window.addEventListener('pointerdown', () => {
       setFocused(true);

@@ -150,10 +150,11 @@ EMSCRIPTEN_KEEPALIVE void WF_Exec( const char *text )
 	Cbuf_AddText( "\n" );
 }
 
-// JS entry point: 1 while the console is open, for the embedded page's key filter (web/index.html)
+// JS entry point: 1 while the console or the chat line (messagemode) is open, for the embedded
+// page's key filter (web/index.html): every key goes to the engine while the visitor is typing
 EMSCRIPTEN_KEEPALIVE int WF_ConsoleOpen( void )
 {
-	return cls.key_dest == key_console ? 1 : 0;
+	return cls.key_dest == key_console || cls.key_dest == key_message ? 1 : 0;
 }
 
 // JS entry point: demo playback state as JSON, polled by the page's demo controls.
