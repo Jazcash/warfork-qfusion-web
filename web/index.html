@@ -153,8 +153,10 @@
   //   { type: 'volume', value }  0-1 (s_volume)
   //   { type: 'resumeAudio' }    the visitor clicked or pressed a key on the page, so sound may start
   //   { type: 'fullscreen', on } the page put the view in fullscreen (or took it out): shows the hotkeys hint
+  //   { type: 'name', name }     the visitor is signed in on the site: use this name (their latest alias or Steam name,
+  //                              ^colour codes allowed) for viewer chat, instead of the engine's random one
   // Commands wait until the engine is up; only the latest of each kind is kept.
-  let engineReady = false;
+  let engineReady = false, viewerName = '';
   const pendingCmds = new Map();
   function embedCmd(kind, cmd) {
     pendingCmds.set(kind, cmd);
@@ -173,6 +175,11 @@
       else if (d.type === 'volume' && typeof d.value === 'number') embedCmd('volume', 's_volume ' + Math.min(1, Math.max(0, d.value)).toFixed(2));
       else if (d.type === 'resumeAudio') resumeAudio();
       else if (d.type === 'fullscreen') setFullscreen(d.on === true);
+      else if (d.type === 'name' && typeof d.name === 'string') {
+        // printable ASCII only (the relay drops the rest anyway), and nothing that ends or splits the command
+        const name = d.name.replace(/[^\x20-\x7e]|["\\;]/g, '').trim().slice(0, 63);
+        if (name && name !== viewerName) { viewerName = name; embedCmd('name', 'name "' + name + '"'); }
+      }
     });
   }
   // ...and is told about the view (to the page, same origin):
