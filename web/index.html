@@ -152,7 +152,7 @@
   //   { type: 'freecam', on }    fly around freely (cgame "freecam"), or back to players' views
   //   { type: 'volume', value }  0-1 (s_volume)
   //   { type: 'resumeAudio' }    the visitor clicked or pressed a key on the page, so sound may start
-  //   { type: 'fullscreen', on } the page put the view in fullscreen (or took it out): game hotkeys on
+  //   { type: 'fullscreen', on } the page put the view in fullscreen (or took it out): shows the hotkeys hint
   // Commands wait until the engine is up; only the latest of each kind is kept.
   let engineReady = false;
   const pendingCmds = new Map();
@@ -190,26 +190,26 @@
   // scrolls the page. Free cam (the page's button) flies around with WASD, Space/C for up and down
   // and Shift for speed, looking around with the captured mouse.
   //
-  // In fullscreen (the page's button, Jazcash 2026-12-04) the usual game hotkeys work too: Tab holds the
-  // scoreboard, and Enter, T and Y open the chat line. Chat from here only reaches the other viewers on
+  // The usual game hotkeys work too, whenever the view has the keyboard (it gets keys only once clicked
+  // into, or on going fullscreen, when the page focuses it): Tab holds the scoreboard, and Enter, T and Y
+  // open the chat line (Jazcash 2026-12-04, fullscreen only at first; always since 2026-12-05). Chat from here only reaches the other viewers on
   // the relay (TV_Cmd_Say_f), never the game; T and Y are plain chat too, since a viewer has no team and
   // the relay would print an unknown say_team literally. While the chat line is open every key goes to the
   // engine (WF_ConsoleOpen covers it), so typing, Enter and Esc work as in the game.
   let focused = false, freecam = false, fullscreen = false, hintTimer = 0;
-  const FULLSCREEN_BINDS = ['TAB +scores', 'ENTER messagemode', 'KP_ENTER messagemode', 't messagemode', 'y messagemode'];
-  const FULLSCREEN_KEYS = new Set(['Tab', 'Enter', 'NumpadEnter', 'KeyT', 'KeyY']);
+  const HOTKEY_BINDS = ['TAB +scores', 'ENTER messagemode', 'KP_ENTER messagemode', 't messagemode', 'y messagemode'];
+  const HOTKEY_KEYS = new Set(['Tab', 'Enter', 'NumpadEnter', 'KeyT', 'KeyY']);
   const tellPage = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
   const FREECAM_BINDS = ['w +forward', 's +back', 'a +moveleft', 'd +moveright', 'UPARROW +forward', 'DOWNARROW +back',
     'LEFTARROW +moveleft', 'RIGHTARROW +moveright', 'SPACE +moveup', 'c +movedown', 'LCTRL +movedown', 'LSHIFT +special'];
   function applyBinds() {
     const binds = freecam ? [...FREECAM_BINDS] : focused ? ['MWHEELUP weapnext', 'MWHEELDOWN weapprev'] : [];
-    if (fullscreen) binds.push(...FULLSCREEN_BINDS);
+    binds.push(...HOTKEY_BINDS);
     embedCmd('binds', 'unbindall' + binds.map((b) => '; bind ' + b).join(''));
   }
   function setFullscreen(on) {
     if (on === fullscreen) return;
     fullscreen = on;
-    applyBinds();
     if (on && !freecam) showHint('Tab: scoreboard · Enter: chat with the other viewers', 5000);
   }
   function showHint(text, ms) {
@@ -225,7 +225,7 @@
     focused = f;
     applyBinds();
     if (!f) pendingCmds.delete('follow');
-    if (!freecam) f ? showHint('Mouse wheel: switch player · Esc frees the mouse · click outside the game to go back to auto', 5000) : hideHint();
+    if (!freecam) f ? showHint('Mouse wheel: switch player · Tab: scoreboard · Enter: chat · Esc frees the mouse · click outside the game to go back to auto', 5000) : hideHint();
     tellPage({ type: 'wf-focus', focused: f });
   }
   function setFreecam(on) {
@@ -248,11 +248,11 @@
     const block = (e) => e.stopImmediatePropagation();
     for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick']) window.addEventListener(ev, block, true);
     // Keys: ` always (the console, Jazcash 2026-12-04), every key while the console or chat line is open
-    // (typing, Esc closes it), the hotkeys above in fullscreen, and otherwise only in free cam, never Esc. Releases always get through, so no key
-    // stays held. Outside the console and free cam there are no binds, so keys would do nothing anyway,
+    // (typing, Esc closes it), the hotkeys above, and otherwise only in free cam, never Esc. Releases always get through, so no key
+    // stays held. Outside the console, the hotkeys and free cam there are no binds, so keys would do nothing anyway,
     // but blocking them also keeps the engine's hard-wired keys (Esc's menu) out.
     const consoleOpen = () => engineReady && Module.ccall('WF_ConsoleOpen', 'number', [], []) === 1;
-    const allowKey = (e) => e.code === 'Backquote' || consoleOpen() || (freecam && e.key !== 'Escape') || (fullscreen && FULLSCREEN_KEYS.has(e.code));
+    const allowKey = (e) => e.code === 'Backquote' || consoleOpen() || (freecam && e.key !== 'Escape') || HOTKEY_KEYS.has(e.code);
     window.addEventListener('keydown', (e) => {
       if (!allowKey(e)) return block(e);
       if (e.code === 'Tab') e.preventDefault(); // the scoreboard, not the browser's focus moving on
@@ -325,8 +325,8 @@
       if (!/^(\^3)?(Missing image:|WARNING: shader .* has a stage with no image)/.test(t)) appendLog(t);
       if (/^Connecting to /.test(t)) {
         embedStatus('Connecting to the server…');
-        // the engine and its configs are up by now. Embedded, no bindings until the view is clicked
-        if (embed && !engineReady) setTimeout(() => { engineReady = true; wfExec('unbindall'); embedCmd('init', 'echo'); });
+        // the engine and its configs are up by now. Embedded, only our own binds (applyBinds: the hotkeys)
+        if (embed && !engineReady) setTimeout(() => { engineReady = true; applyBinds(); });
       }
       // a relay first sends its lobby, then the channel's stream (its map's texture bundle mounts then)
       else if (/^Loaded pk3 file .*\/zz_web_map_/.test(t) || /^Reading a .* stream/.test(t) && ++streams >= 2) embedStatus('');
