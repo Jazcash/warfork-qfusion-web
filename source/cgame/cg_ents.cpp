@@ -382,9 +382,34 @@ static void CG_UpdatePlayerState( void )
 * CG_NewFrameSnap
 * a new frame snap has been received from the server
 */
+/*
+* CG_RemapLegacyStats
+*
+* A 2.15 server (cl_legacyConfigstrings) numbers its configstrings one lower from CS_MOVEMENT on;
+* the client moves the configstrings themselves up (CL_ParseConfigstringCommand), but the message
+* stats hold configstring indices as values (e.g. CA's alive counts in CS_GENERAL, drawn by the
+* HUD's drawStringRepeatConfigString / drawStatString), so they're moved here, on cgame's own copy
+* of the snapshot. Not on the client's: it's the base for the next delta, and stats that don't
+* change are copied from it, so they'd be moved again.
+*/
+static void CG_RemapLegacyStats( snapshot_t *frame )
+{
+	static const int stats[] = { STAT_MESSAGE_SELF, STAT_MESSAGE_OTHER, STAT_MESSAGE_ALPHA, STAT_MESSAGE_BETA };
+	int i, j;
+
+	for( i = -1; i < frame->numplayers && i < MAX_CLIENTS; i++ ) {
+		player_state_t *ps = i < 0 ? &frame->playerState : &frame->playerStates[i];
+		for( j = 0; j < (int)( sizeof( stats ) / sizeof( stats[0] ) ); j++ ) {
+			if( ps->stats[stats[j]] >= CS_MOVEMENT )
+				ps->stats[stats[j]]++;
+		}
+	}
+}
+
 bool CG_NewFrameSnap( snapshot_t *frame, snapshot_t *lerpframe )
 {
 	int i;
+	static cvar_t *cl_legacyConfigstrings;
 
 	assert( frame );
 
@@ -395,6 +420,13 @@ bool CG_NewFrameSnap( snapshot_t *frame, snapshot_t *lerpframe )
 
 	cg.frame = *frame;
 	gs.gameState = frame->gameState;
+
+	if( !cl_legacyConfigstrings )
+		cl_legacyConfigstrings = trap_Cvar_Get( "cl_legacyConfigstrings", "0", 0 ); // no flags: Cvar_Get resets a read-only cvar to the default
+	if( cl_legacyConfigstrings->integer ) {
+		CG_RemapLegacyStats( &cg.frame );
+		CG_RemapLegacyStats( &cg.oldFrame );
+	}
 
 	cg.portalInView = false;
 

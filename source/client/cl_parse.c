@@ -1120,6 +1120,10 @@ static void CL_ParseServerData( msg_t *msg )
 		Com_Error( ERR_DROP, "Server returned version %i, not %i", i, APP_PROTOCOL_VERSION );
 	if( cl_legacyConfigstrings )
 		Com_Printf( "Reading a 2.15 (protocol %i) stream\n", i );
+	// cgame needs it too: the HUD's message stats (STAT_MESSAGE_*) hold configstring indices, which
+	// it remaps itself (CG_RemapLegacyStats)
+	Cvar_Get( "cl_legacyConfigstrings", "0", CVAR_READONLY );
+	Cvar_ForceSet( "cl_legacyConfigstrings", cl_legacyConfigstrings ? "1" : "0" );
 
 	cl.servercount = MSG_ReadLong( msg );
 	cl.snapFrameTime = (unsigned int)MSG_ReadShort( msg );
