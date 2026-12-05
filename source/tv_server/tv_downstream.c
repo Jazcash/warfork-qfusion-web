@@ -74,6 +74,7 @@ void TV_Downstream_AddGameCommand( relay_t *relay, client_t *client, const char 
 	client->gameCommandCurrent++;
 	index = client->gameCommandCurrent & ( MAX_RELIABLE_COMMANDS - 1 );
 	Q_strncpyz( client->gameCommands[index].command, cmd, sizeof( client->gameCommands[index].command ) );
+	client->gameCommands[index].relayLocal = false;
 	if( client->lastSentFrameNum )
 	{
 		client->gameCommands[index].framenum = client->lastSentFrameNum + 1;
@@ -127,12 +128,16 @@ void TV_Downstream_Msg( client_t *client, relay_t *relay, client_t *who, bool ch
 				continue;
 
 			TV_Downstream_AddGameCommand( relay, client, s );
+			client->gameCommands[client->gameCommandCurrent & ( MAX_RELIABLE_COMMANDS - 1 )].relayLocal = true;
 		}
 	}
 	else
 	{
 		if( client->state == CS_SPAWNED )
+		{
 			TV_Downstream_AddGameCommand( client->relay, client, s );
+			client->gameCommands[client->gameCommandCurrent & ( MAX_RELIABLE_COMMANDS - 1 )].relayLocal = true;
+		}
 	}
 }
 

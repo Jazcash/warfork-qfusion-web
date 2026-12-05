@@ -640,6 +640,10 @@ static void SNAP_WriteClientGameCommands( client_t *client, msg_t *msg, unsigned
 			( client->lastframe >= 0 && client->gameCommands[index].framenum <= (unsigned)client->lastframe ) )
 			continue;
 
+		// multiview: SNAP_RelayMultiPOVCommands already sent the upstream ones
+		if( multipov && !client->gameCommands[index].relayLocal )
+			continue;
+
 		// do not allow the message buffer to overflow (can happen on flood updates)
 		if( msg->cursize + strlen( client->gameCommands[index].command ) + 512 > msg->maxsize )
 			continue;
@@ -731,7 +735,8 @@ void SNAP_WriteFrameSnapToClient( ginfo_t *gi, client_t *client, msg_t *msg, uns
 			SNAP_RelayMultiPOVCommands( gi, client, msg, numcmds, commands, commandsData );
 			// jca (2026-12-05): stock sends a multiview relay client only the upstream server's commands,
 			// so the relay's own ones for this client (tvch viewer chat, pr prints) never arrived.
-			// Send them too, addressed to every POV (target byte 0).
+			// Send those too (only those: the client's list also holds copies of the upstream commands,
+			// which would print game chat twice), addressed to every POV (target byte 0).
 			SNAP_WriteClientGameCommands( client, msg, frameNum, true );
 		}
 		else

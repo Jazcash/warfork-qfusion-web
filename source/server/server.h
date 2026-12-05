@@ -118,6 +118,7 @@ typedef struct
 {
 	unsigned int framenum;
 	char command[MAX_STRING_CHARS];
+	bool relayLocal;	// jca: made by the TV relay itself (TV_Downstream_Msg: tvch chat, pr), not relayed from upstream
 } game_command_t;
 
 #define	LATENCY_COUNTS	16
