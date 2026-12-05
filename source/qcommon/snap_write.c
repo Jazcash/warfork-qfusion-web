@@ -619,6 +619,40 @@ static void SNAP_RelayMultiPOVCommands( ginfo_t *gi, client_t *client, msg_t *ms
 }
 
 /*
+* SNAP_WriteClientGameCommands
+*
+* The client's own game commands not yet sent. In a multiview frame each command also carries its
+* targets, and these go to every POV (jca, 2026-12-05: moved out of SNAP_WriteFrameSnapToClient so
+* multiview relay frames send them too).
+*/
+static void SNAP_WriteClientGameCommands( client_t *client, msg_t *msg, unsigned int frameNum, bool multipov )
+{
+	int i, index;
+
+	for( i = client->gameCommandCurrent - MAX_RELIABLE_COMMANDS + 1; i <= client->gameCommandCurrent; i++ )
+	{
+		index = i & ( MAX_RELIABLE_COMMANDS - 1 );
+
+		// check that it is valid command and that has not already been sent
+		// we can only allow commands from certain amount of old frames, so the short won't overflow
+		if( !client->gameCommands[index].command[0] || client->gameCommands[index].framenum + 256 < frameNum ||
+			client->gameCommands[index].framenum > frameNum ||
+			( client->lastframe >= 0 && client->gameCommands[index].framenum <= (unsigned)client->lastframe ) )
+			continue;
+
+		// do not allow the message buffer to overflow (can happen on flood updates)
+		if( msg->cursize + strlen( client->gameCommands[index].command ) + 512 > msg->maxsize )
+			continue;
+
+		// send it
+		MSG_WriteShort( msg, frameNum - client->gameCommands[index].framenum );
+		MSG_WriteString( msg, client->gameCommands[index].command );
+		if( multipov )
+			MSG_WriteByte( msg, 0 );
+	}
+}
+
+/*
 * SNAP_WriteFrameSnapToClient
 */
 void SNAP_WriteFrameSnapToClient( ginfo_t *gi, client_t *client, msg_t *msg, unsigned int frameNum, unsigned int gameTime,
@@ -693,31 +727,19 @@ void SNAP_WriteFrameSnapToClient( ginfo_t *gi, client_t *client, msg_t *msg, uns
 	if( frame->multipov )
 	{
 		if( frame->relay )
+		{
 			SNAP_RelayMultiPOVCommands( gi, client, msg, numcmds, commands, commandsData );
+			// jca (2026-12-05): stock sends a multiview relay client only the upstream server's commands,
+			// so the relay's own ones for this client (tvch viewer chat, pr prints) never arrived.
+			// Send them too, addressed to every POV (target byte 0).
+			SNAP_WriteClientGameCommands( client, msg, frameNum, true );
+		}
 		else
 			SNAP_WriteMultiPOVCommands( gi, client, msg, frameNum );
 	}
 	else
 	{
-		for( i = client->gameCommandCurrent - MAX_RELIABLE_COMMANDS + 1; i <= client->gameCommandCurrent; i++ )
-		{
-			index = i & ( MAX_RELIABLE_COMMANDS - 1 );
-
-			// check that it is valid command and that has not already been sent
-			// we can only allow commands from certain amount of old frames, so the short won't overflow
-			if( !client->gameCommands[index].command[0] || client->gameCommands[index].framenum + 256 < frameNum ||
-				client->gameCommands[index].framenum > frameNum ||
-				( client->lastframe >= 0 && client->gameCommands[index].framenum <= (unsigned)client->lastframe ) )
-				continue;
-
-			// do not allow the message buffer to overflow (can happen on flood updates)
-			if( msg->cursize + strlen( client->gameCommands[index].command ) + 512 > msg->maxsize )
-				continue;
-
-			// send it
-			MSG_WriteShort( msg, frameNum - client->gameCommands[index].framenum );
-			MSG_WriteString( msg, client->gameCommands[index].command );
-		}
+		SNAP_WriteClientGameCommands( client, msg, frameNum, false );
 	}
 	MSG_WriteShort( msg, -1 );
 

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the TV relay behind jazcash.com/jca/live-test (wftv_server) natively, into build/.
 # This tree is Warfork 2.15 (commit 82128e31, the live server's build), so the relay speaks the
-# server's protocol. The only change from stock is in tv_server/tv_relay.h: no minimum delay.
+# server's protocol. Changes from stock: tv_server/tv_relay.h (no minimum delay) and qcommon/snap_write.c
+# (multiview viewers also get the relay's own game commands, so viewer chat shows up, 2026-12-05).
 # The 2.15 CMake setup wants desktop libraries the relay never uses, so this compiles the relay's
 # own file list (source/tv_server/CMakeLists.txt) directly. curl is loaded at runtime (LIBCURL_RUNTIME).
 set -e
