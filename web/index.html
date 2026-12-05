@@ -207,8 +207,10 @@
   const HOTKEY_BINDS = ['TAB +scores', 'ENTER messagemode', 'KP_ENTER messagemode', 't messagemode', 'y messagemode'];
   const HOTKEY_KEYS = new Set(['Tab', 'Enter', 'NumpadEnter', 'KeyT', 'KeyY']);
   const tellPage = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
+  // No Ctrl bind (it was LCTRL +movedown until 2026-12-05): flying down while moving forward is Ctrl+W, which
+  // Chrome always handles itself by closing the tab (pages can't block it), and Jazcash's tab kept closing in free cam.
   const FREECAM_BINDS = ['w +forward', 's +back', 'a +moveleft', 'd +moveright', 'UPARROW +forward', 'DOWNARROW +back',
-    'LEFTARROW +moveleft', 'RIGHTARROW +moveright', 'SPACE +moveup', 'c +movedown', 'LCTRL +movedown', 'LSHIFT +special'];
+    'LEFTARROW +moveleft', 'RIGHTARROW +moveright', 'SPACE +moveup', 'c +movedown', 'LSHIFT +special'];
   function applyBinds() {
     const binds = freecam ? [...FREECAM_BINDS] : focused ? ['MWHEELUP weapnext', 'MWHEELDOWN weapprev'] : [];
     binds.push(...HOTKEY_BINDS);
