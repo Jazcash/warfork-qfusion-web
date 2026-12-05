@@ -118,6 +118,10 @@
   // ?embed=1: no console, log or controls, and a status line over the view until a map is loading
   const embed = params.get('embed') === '1';
   if (embed) document.body.classList.add('embed');
+  // ?demourl=/jca/demos/<game>.wfdz22 (jazcash.com/jca/watch/<game>, 2026-12-05): download that demo into the
+  // engine's filesystem before it starts, and play it. Only the site's own demo files, nothing else.
+  const demoUrl = /^\/jca\/demos\/[^?#\\]+\.wfdz\d+$/.test(params.get('demourl') || '') ? params.get('demourl') : null;
+  const DEMO_NAME = 'jca_replay';
   let streams = 0;
   // the overlay's message, with a progress bar and "x / y MB" while something downloads
   let embedText = 'Loading…', embedProgress = null;
@@ -175,6 +179,7 @@
       else if (d.type === 'volume' && typeof d.value === 'number') embedCmd('volume', 's_volume ' + Math.min(1, Math.max(0, d.value)).toFixed(2));
       else if (d.type === 'resumeAudio') resumeAudio();
       else if (d.type === 'fullscreen') setFullscreen(d.on === true);
+      else if (d.type === 'demo' && demoUrl) demoControl(d.cmd, d.value);
       else if (d.type === 'name' && typeof d.name === 'string') {
         // printable ASCII only (the relay drops the rest anyway), and nothing that ends or splits the command
         const name = d.name.replace(/[^\x20-\x7e]|["\\;]/g, '').trim().slice(0, 63);
@@ -187,6 +192,11 @@
   //   { type: 'wf-pov', num }        whose view is on screen (playerNum, -1 for none or free cam), from cgame
   //   { type: 'wf-focus', focused }  the visitor clicked the view (focused) or left it
   //   { type: 'wf-freecam', on }     free cam turned on or off
+  //   { type: 'wf-demo', playing, paused, time, duration }  with ?demourl, every 250ms: the demo clock (ms since the
+  //                                  demo's first frame), duration in whole seconds; playing goes false when it ends
+  // With ?demourl the page also sends { type: 'demo', cmd, value }: cmd 'pause' or 'play', 'jump' (value: seconds,
+  // + or -), 'seek' (value: seconds from the start), 'speed' (timescale), 'restart'. Space pauses and the arrow keys
+  // jump 5s while the view has the keyboard (not in free cam, which flies with them).
   //
   // Embedded, the view is for watching: the engine gets no mouse buttons, and no keys outside free
   // cam and the console (attack and jump would switch camera modes; ` opens the console). Hovering leaves the
@@ -204,8 +214,9 @@
   // the relay would print an unknown say_team literally. While the chat line is open every key goes to the
   // engine (WF_ConsoleOpen covers it), so typing, Enter and Esc work as in the game.
   let focused = false, freecam = false, fullscreen = false, hintTimer = 0;
-  const HOTKEY_BINDS = ['TAB +scores', 'ENTER messagemode', 'KP_ENTER messagemode', 't messagemode', 'y messagemode'];
-  const HOTKEY_KEYS = new Set(['Tab', 'Enter', 'NumpadEnter', 'KeyT', 'KeyY']);
+  // a replay (?demourl) has nobody to chat with: Tab only
+  const HOTKEY_BINDS = demoUrl ? ['TAB +scores'] : ['TAB +scores', 'ENTER messagemode', 'KP_ENTER messagemode', 't messagemode', 'y messagemode'];
+  const HOTKEY_KEYS = new Set(demoUrl ? ['Tab'] : ['Tab', 'Enter', 'NumpadEnter', 'KeyT', 'KeyY']);
   const tellPage = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
   // No Ctrl bind (it was LCTRL +movedown until 2026-12-05): flying down while moving forward is Ctrl+W, which
   // Chrome always handles itself by closing the tab (pages can't block it), and Jazcash's tab kept closing in free cam.
@@ -219,7 +230,7 @@
   function setFullscreen(on) {
     if (on === fullscreen) return;
     fullscreen = on;
-    if (on && !freecam) showHint('Tab: scoreboard · Enter: chat with the other viewers', 5000);
+    if (on && !freecam) showHint(demoUrl ? 'Tab: scoreboard · Space: pause · ←/→: 5 seconds back/on' : 'Tab: scoreboard · Enter: chat with the other viewers', 5000);
   }
   function showHint(text, ms) {
     const hint = $('embedhint');
@@ -234,7 +245,8 @@
     focused = f;
     applyBinds();
     if (!f) pendingCmds.delete('follow');
-    if (!freecam) f ? showHint('Mouse wheel: switch player · Tab: scoreboard · Enter: chat · Esc frees the mouse · click outside the game to go back to auto', 5000) : hideHint();
+    if (!freecam) f ? showHint(demoUrl ? 'Mouse wheel: switch player · Space: pause · ←/→: 5s · Esc frees the mouse · click outside the game to go back to auto'
+      : 'Mouse wheel: switch player · Tab: scoreboard · Enter: chat · Esc frees the mouse · click outside the game to go back to auto', 5000) : hideHint();
     tellPage({ type: 'wf-focus', focused: f });
   }
   function setFreecam(on) {
@@ -262,7 +274,13 @@
     // but blocking them also keeps the engine's hard-wired keys (Esc's menu) out.
     const consoleOpen = () => engineReady && Module.ccall('WF_ConsoleOpen', 'number', [], []) === 1;
     const allowKey = (e) => e.code === 'Backquote' || consoleOpen() || (freecam && e.key !== 'Escape') || HOTKEY_KEYS.has(e.code);
+    const DEMO_KEYS = { Space: ['toggle'], ArrowLeft: ['jump', -5], ArrowRight: ['jump', 5] };
     window.addEventListener('keydown', (e) => {
+      if (demoUrl && DEMO_KEYS[e.code] && !freecam && !consoleOpen()) {
+        if (!e.repeat || e.code !== 'Space') demoControl(...DEMO_KEYS[e.code]);
+        e.preventDefault();
+        return block(e);
+      }
       if (!allowKey(e)) return block(e);
       if (e.code === 'Tab') e.preventDefault(); // the scoreboard, not the browser's focus moving on
     }, true);
@@ -308,12 +326,13 @@
   const extra = (params.get('args') || '').split(' ').filter(Boolean);
   // ?demo=name starts that demo once the engine is up
   if (params.get('demo')) extra.push('+demo', params.get('demo'));
+  else if (demoUrl) extra.push('+demo', DEMO_NAME);
   // ?connect=host:port joins a server through the WebSocket bridge (web/ws-bridge.mjs);
   // ?bridge=ws://host:port picks the bridge (default: this page's host, port 27961)
   // A deployment can set defaults for these in site.js (window.WF_SITE = { bridge, connect }).
   const site = window.WF_SITE || {};
   const bridge = params.get('bridge') || site.bridge;
-  const connect = params.get('connect') || (!params.get('demo') && site.connect);
+  const connect = params.get('connect') || (!params.get('demo') && !demoUrl && site.connect);
   if (bridge) extra.unshift('+set', 'net_bridge', bridge);
   if (connect) extra.push('+connect', connect);
 
@@ -350,12 +369,77 @@
     },
     monitorRunDependencies: (left) => { if (left) statusEl.textContent = 'Preparing… (' + left + ')'; },
     onRuntimeInitialized: () => { listDemos(); setInterval(updateDemoBar, 250); logRenderer(); },
+    // ?demourl: the engine waits (a run dependency) until the demo is in its filesystem, then +demo plays it
+    preRun: demoUrl ? [() => {
+      Module.addRunDependency('jca-demo');
+      fetchDemo().then((data) => {
+        Module.FS.mkdirTree('/basewf/demos');
+        Module.FS.writeFile('/basewf/demos/' + DEMO_NAME + demoUrl.slice(demoUrl.lastIndexOf('.')), data);
+        embedStatus('Loading…');
+      }).catch((e) => {
+        console.error('demo download failed', e);
+        demoFailed = true;
+        embedStatus("Couldn't download the replay. Reload the page to try again.");
+      }).finally(() => Module.removeRunDependency('jca-demo'));
+    }] : [],
   };
+  let demoFailed = false;
+  async function fetchDemo() {
+    embedStatus('Downloading the replay…');
+    const res = await fetch(demoUrl);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = +res.headers.get('content-length') || 0;
+    const parts = [];
+    let loaded = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      loaded += value.length;
+      embedDownload({ label: 'Downloading the replay…', loaded, total: Math.max(total, loaded) });
+    }
+    embedDownload(null);
+    const out = new Uint8Array(loaded);
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
   window.onerror = (msg) => { statusEl.textContent = 'Error: ' + msg; };
 
   // --- engine bridge
   window.wfExec = (cmd) => Module.ccall('WF_Exec', null, ['string'], [cmd]);
   const demoState = () => JSON.parse(Module.ccall('WF_GetDemoState', 'string', [], []));
+
+  // --- ?demourl: the page's demo controls (see the messages above)
+  let lastDemo = { playing: false, paused: false, time: 0, duration: 0 };
+  function demoControl(cmd, value) {
+    if (!engineReady && cmd !== 'restart') return;
+    const secs = (v) => Math.max(0, Math.round(Number(v) || 0));
+    // demopause toggles; lastDemo.paused is flipped straight away so quick clicks before the next report agree
+    const toggle = () => { wfExec('demopause'); lastDemo.paused = !lastDemo.paused; };
+    const unpause = () => { if (lastDemo.paused) toggle(); };
+    if (cmd === 'toggle') toggle();
+    else if (cmd === 'pause') { if (!lastDemo.paused) toggle(); }
+    else if (cmd === 'play') unpause();
+    // the engine only jumps while playing (CL_LatchedDemoJump waits for the unpause), so a jump plays on
+    else if (cmd === 'jump') { const v = Math.round(Number(value) || 0); if (v) { unpause(); wfExec('demojump ' + (v > 0 ? '+' : '-') + Math.abs(v)); } }
+    else if (cmd === 'seek') { unpause(); wfExec('demojump ' + secs(value)); }
+    else if (cmd === 'speed') { const v = Number(value); if (v > 0 && v <= 8) wfExec('timescale ' + v); }
+    else if (cmd === 'restart' && engineReady) { wfExec('demo ' + DEMO_NAME); }
+  }
+  function reportDemo() {
+    if (!demoUrl || demoFailed) return;
+    let st;
+    try { st = demoState(); } catch (e) { return; }
+    // the engine is up once the demo plays: only then can our binds replace the configs' (applyBinds)
+    if (st.playing && !engineReady) { engineReady = true; applyBinds(); }
+    lastDemo = st;
+    // the map is up and the demo running (the zz_web_map_ line above doesn't come when the map needs no bundle)
+    if (st.playing && st.time > 500 && embedText && !demoFailed) embedStatus('');
+    tellPage({ type: 'wf-demo', playing: st.playing, paused: st.paused, time: st.time, duration: st.duration });
+  }
+  if (demoUrl) setInterval(reportDemo, 250);
 
   // which GPU and graphics API the browser runs WebGL on (rendering bugs often depend on it)
   function logRenderer() {
