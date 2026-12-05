@@ -368,7 +368,8 @@
       embedDownload(m && +m[2] ? { label: 'Loading the game…', loaded: +m[1], total: +m[2] } : null);
     },
     monitorRunDependencies: (left) => { if (left) statusEl.textContent = 'Preparing… (' + left + ')'; },
-    onRuntimeInitialized: () => { listDemos(); setInterval(updateDemoBar, 250); logRenderer(); },
+    // (the demo poll only from here: calling into the engine any earlier aborts it)
+    onRuntimeInitialized: () => { listDemos(); setInterval(updateDemoBar, 250); if (demoUrl) setInterval(reportDemo, 250); logRenderer(); },
     // ?demourl: the engine waits (a run dependency) until the demo is in its filesystem, then +demo plays it
     preRun: demoUrl ? [() => {
       Module.addRunDependency('jca-demo');
@@ -439,7 +440,6 @@
     if (st.playing && st.time > 500 && embedText && !demoFailed) embedStatus('');
     tellPage({ type: 'wf-demo', playing: st.playing, paused: st.paused, time: st.time, duration: st.duration });
   }
-  if (demoUrl) setInterval(reportDemo, 250);
 
   // which GPU and graphics API the browser runs WebGL on (rendering bugs often depend on it)
   function logRenderer() {
