@@ -782,6 +782,11 @@ bool CG_SwitchChaseCamMode( void )
 
 	if( ( cg.frame.multipov || chasecam ) && !CG_DemoCam_IsFree() )
 	{
+#ifdef __EMSCRIPTEN__
+		// browser view: chasing is always first person (the third-person chase camera is rarely wanted,
+		// and the page has its own free cam), so there is no mode to switch to
+		return false;
+#endif
 		if( chasecam )
 		{
 			if( realSpec )
@@ -868,6 +873,9 @@ static void CG_SetupViewDef( cg_viewdef_t *view, int type, bool flipped )
 		view->draw2D = true;
 
 		// set up third-person
+#ifdef __EMSCRIPTEN__
+		chaseCam.mode = CAM_INEYES; // browser view: never the third-person chase camera
+#endif
 		if( cgs.demoPlaying )
 			view->thirdperson = CG_DemoCam_GetThirdPerson();
 		else if( chaseCam.mode == CAM_THIRDPERSON )
