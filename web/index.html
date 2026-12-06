@@ -161,6 +161,24 @@
   //                              ^colour codes allowed) for viewer chat, instead of the engine's random one
   // Commands wait until the engine is up; only the latest of each kind is kept.
   let engineReady = false, viewerName = '';
+  // the page's latest follow (-1: none). The first one usually arrives before the cgame is loaded, which drops
+  // "chaseplayer", and the page only repeats it every 2s: until then the view was the relay's own spectator
+  // view or whichever player the cgame picked, which looked like a third-person camera (Jazcash, 2026-12-06).
+  // So it's applied again as soon as the cgame shows anyone else (viewShown), and on connecting the overlay
+  // stays up until the followed player is on screen (VIEW_WAIT_MS at most: they may not be in the stream).
+  let followNum = -1, awaitingView = false, viewTimer = 0;
+  const VIEW_WAIT_MS = 3000;
+  function revealView() {
+    if (!awaitingView) return;
+    awaitingView = false;
+    clearTimeout(viewTimer);
+    embedStatus('');
+  }
+  function viewShown(num) {
+    if (num >= 0 && followNum >= 0 && num !== followNum && !focused && !freecam)
+      setTimeout(() => { if (!focused && !freecam && followNum >= 0) wfExec('chaseplayer ' + followNum); });
+    if (awaitingView && num >= 0 && (followNum < 0 || num === followNum)) revealView();
+  }
   const pendingCmds = new Map();
   function embedCmd(kind, cmd) {
     pendingCmds.set(kind, cmd);
@@ -170,7 +188,9 @@
     window.addEventListener('message', (e) => {
       if (e.origin !== location.origin || !e.data) return;
       const d = e.data;
-      if (d.type === 'follow' && Number.isInteger(d.num) && d.num >= 0) { if (!focused && !freecam) embedCmd('follow', 'chaseplayer ' + d.num); }
+      if (d.type === 'follow' && Number.isInteger(d.num) && d.num >= 0) {
+        if (!focused && !freecam) { followNum = d.num; embedCmd('follow', 'chaseplayer ' + d.num); }
+      }
       else if (d.type === 'freecam') {
         setFreecam(d.on === true);
         // the page repeats this every couple of seconds: again in case the game wasn't loaded the first time
@@ -339,7 +359,7 @@
   var Module = {
     canvas: $('canvas'),
     // cgame (cg_view.cpp) calls this when the view switches to another player
-    wfPov: (num) => tellPage({ type: 'wf-pov', num }),
+    wfPov: (num) => { tellPage({ type: 'wf-pov', num }); viewShown(num); },
     // ?fps=60 drives frames from a timer instead of requestAnimationFrame (useful in background tabs)
     wfLoopFps: parseInt(params.get('fps') || '0', 10),
     // frame cap (Jazcash, 2026-12-03): 120, or 60 on phones and tablets; ?maxfps=N overrides, 0 for none
@@ -357,7 +377,11 @@
         if (embed && !engineReady) setTimeout(() => { engineReady = true; applyBinds(); });
       }
       // a relay first sends its lobby, then the channel's stream (its map's texture bundle mounts then)
-      else if (/^Loaded pk3 file .*\/zz_web_map_/.test(t) || /^Reading a .* stream/.test(t) && ++streams >= 2) embedStatus('');
+      // (live, the overlay waits for the followed player's view: revealView)
+      else if (/^Loaded pk3 file .*\/zz_web_map_/.test(t) || /^Reading a .* stream/.test(t) && ++streams >= 2) {
+        if (demoUrl || !embed) embedStatus('');
+        else if (!awaitingView) { awaitingView = true; clearTimeout(viewTimer); viewTimer = setTimeout(revealView, VIEW_WAIT_MS); }
+      }
       else if (/^(Connection refused|Server disconnected|.*timed out)/i.test(t) || /^Can't reach the network bridge/.test(t)) embedStatus('Lost the connection, retrying…');
     },
     printErr: (t) => { console.warn(t); appendLog(t, 'err'); },
